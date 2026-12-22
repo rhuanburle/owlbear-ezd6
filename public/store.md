@@ -17,33 +17,30 @@ learn-more: https://github.com/rhuanburle/owlbear-ezd6
 Ferramenta **não-oficial** para jogar o RPG **EZD6** (em português) no Owlbear Rodeo,
 com foco em facilitar a mesa — inclusive com crianças.
 
-## Rolador
+## Jogar
 
-Role com **Trunfo** e **Estorvo**, com a dificuldade definida pelo mestre e
-sincronizada para a sala. 1 é sempre falha, 6 é sucesso (crítico em combate, com a
-"explosão" de dados). As rolagens aparecem no **histórico compartilhado** para todos.
+Uma tela para quase tudo: o jogador toca na ação e os **Trunfos** da personagem e os
+**Estorvos** das condições entram sozinhos. Depois do dado, um toque gasta o **Karma**
+exato para ter sucesso ou crítico, ou usa o **Dado Heroico**. As rolagens aparecem no
+**histórico compartilhado**.
 
-## Karma e Dado Heroico
+## Fui atingido!
 
-O **Karma** é um pool da ficha, gasto **depois** de ver o dado (para transformar em
-sucesso ou crítico), com a regra de não reaproveitar o Karma ganho na mesma falha.
-O **Dado Heroico** re-rola qualquer dado (até o 1) e é recuperado gastando 5 de Karma.
+Rola as salvaguardas, oferece Karma, Dado Heroico, escudo e habilidades, e desconta a Vida.
 
-## Combate
+## Criação guiada
 
-Confirmação de crítico, **salvaguarda de armadura** e **salvaguarda milagrosa** — todas
-com opção de gastar Karma ou usar o Dado Heroico.
+Trilha, espécie e inclinações em 4 passos, com opção de sorteio. A ficha sai pronta e fica
+**sincronizada e persistente** na sala.
 
 ## Magia
 
-Modos de **Feitiço** (Nível de Poder vs Resistência, com Refluxo Arcano), **Pergaminho**
-(2D6 re-rolando 1s) e **Milagre** (vs Dados de Indiferença, com Oferenda).
+**Feitiço** (com Refluxo Arcano e âncora), **Pergaminho** e **Milagre** (com Oferenda).
 
-## Ficha e tela do mestre
+## Mesa do mestre
 
-Ficha de personagem completa, fiel à ficha oficial, **sincronizada e persistente** na
-sala. O mestre tem uma tela para ver as fichas dos jogadores e ajustar Karma, Vida
-(Golpes/cura), Dados Heroicos e aplicar Descanso.
+Pedir um teste a todos, inimigos com ataque automático (aberto ou secreto), rodadas, nova
+cena, fim do dia, nova sessão e ajuste das fichas. Avisos aparecem mesmo com o painel fechado.
 
 ## Cenário: Mundo Devastado (opcional)
 

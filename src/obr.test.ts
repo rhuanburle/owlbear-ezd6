@@ -69,3 +69,24 @@ it("remover ficha libera o espaço", async () => {
   await obr.removerFicha(obr.chaveFicha());
   expect(await obr.obterTodasFichas()).toEqual([]);
 });
+
+it("golpe do mestre chega à ficha sem desfazer o que o jogador mudou", async () => {
+  const eve = { ...FICHA_PADRAO, nome: "Eve" };
+  await obr.salvarFicha({ nome: "Eve" }, eve);
+  await Promise.all([
+    obr.salvarFichaDe(obr.chaveFicha(), { golpesRecebidos: 2 }),
+    obr.salvarFicha({ karma: 1 }, { ...eve, karma: 1 }),
+  ]);
+  expect(await obr.obterFicha()).toMatchObject({ golpesRecebidos: 2, karma: 1 });
+});
+
+it("passar o tempo muda todas as fichas e preserva o resto", async () => {
+  sala.md = { outraExtensao: 1 };
+  await obr.salvarFicha({ nome: "Eve" }, { ...FICHA_PADRAO, nome: "Eve" });
+  await obr.assumirFicha(null);
+  await obr.salvarFicha({ nome: "Bia" }, { ...FICHA_PADRAO, nome: "Bia" });
+  await obr.alterarTodasFichas((f) => ({ karma: f.karma + 1 }));
+  const fichas = (await obr.obterTodasFichas()).map((x) => [x.ficha.nome, x.ficha.karma]);
+  expect(fichas.sort()).toEqual([["Bia", FICHA_PADRAO.karma + 1], ["Eve", FICHA_PADRAO.karma + 1]]);
+  expect(sala.md.outraExtensao).toBe(1);
+});

@@ -26,19 +26,21 @@ não precisam instalar nem colar a URL.
 
 ## ✨ Recursos
 
-- 🎲 **Rolador EZD6**: Trunfo/Estorvo, dificuldade definida pelo mestre, 1 = falha,
-  6 = sucesso/crítico, com animação de dados e histórico compartilhado na sala.
-- 💠 **Karma** como pool da ficha: gasto pós-rolagem (transforma em sucesso/crítico),
-  ganho na falha, e a regra de "não usar o Karma recém-ganho na mesma jogada".
-- ✨ **Dado Heroico**: re-rola qualquer dado (quantidade ajustável); recupera com 5 Karma.
-- ⚔️ **Combate**: confirmação de crítico ("explosão" de 6), salvaguarda de armadura e
-  salvaguarda milagrosa (com Karma / Dado Heroico).
-- 🔮 **Magia**: Feitiço (Nível de Poder vs Resistência, Refluxo Arcano), Pergaminho
-  (2D6 re-rolando 1s) e Milagre (vs Dados de Indiferença, com Oferenda).
-- 📋 **Ficha de personagem** completa, fiel à ficha oficial, sincronizada e persistente
-  (metadata da sala do Owlbear + backup local).
-- 👑 **Tela do mestre**: vê as fichas dos jogadores e ajusta Karma, Vida (Golpes/cura),
-  Dados Heroicos e Descanso.
+- ✨ **Criação guiada**: trilha, espécie e inclinações em 4 passos, com sorteio. A ficha
+  sai pronta, com armadura, Karma e Trunfos calculados.
+- 🎲 **Tela Jogar**: toque na ação e os Trunfos da personagem e os Estorvos das condições
+  entram sozinhos. Depois do dado, um toque gasta o Karma exato para ter sucesso ou
+  crítico, ou usa o Dado Heroico.
+- 💥 **Fui atingido!**: rola as salvaguardas, oferece Karma, Dado Heroico, escudo e
+  habilidades, e já desconta a Vida.
+- ⭐ **Habilidades** com controle de uso por rodada, cena, dia e sessão.
+- 🔮 **Magia**: Feitiço (com Refluxo e âncora), Pergaminho e Milagre (com Oferenda).
+- 👑 **Mesa do mestre**: pedir um teste a todos, inimigos com ataque automático (aberto ou
+  secreto) que manda os Golpes para o jogador, rodadas, nova cena, fim do dia, nova sessão
+  e ajuste das fichas.
+- 🔔 **Avisos com o painel fechado**: rolagens, pedidos do mestre e Golpes recebidos.
+- 🌍 **Mundo Devastado** (opcional): miasma, Dados de Poder, granadas, XP, veículos e
+  colisões.
 
 ## 🛠️ Desenvolvimento
 
