@@ -10,6 +10,7 @@ import type { Ficha } from "./ficha";
 import { golpesSofridos, karmaParaSalvar, rerolarLinha, salvou } from "./salvaguarda";
 import { disponivel, fimDoDia, marcarUso, novaCena, novaSessao } from "./sessao";
 import { colidir } from "./veiculo";
+import { FICHAS_PRONTAS } from "./prontas";
 
 const faces = (...f: number[]) => () => (f.shift()! - 1) / 6 + 0.01;
 const base: Escolhas = {
@@ -178,4 +179,11 @@ describe("mutação ganha por inclinação", () => {
 
 it("o mestre vê o que dificulta acertar a personagem", () => {
   expect(defesasDe(criar({ especieId: "halfling", inclinacoes: ["fiel"] }))).toHaveLength(2);
+});
+
+it("as fichas prontas batem com os números impressos", () => {
+  const numeros = FICHAS_PRONTAS.map(({ ficha: f }) => [f.vidaMax, f.armadura, f.milagrosa, f.karma, f.dadosHeroicos]);
+  expect(numeros).toEqual([
+    [5, 6, 6, 3, 1], [3, 6, 6, 6, 1], [3, 5, 6, 3, 2], [3, 5, 5, 3, 1], [3, 6, 6, 3, 1], [3, 5, 6, 6, 1],
+  ]);
 });

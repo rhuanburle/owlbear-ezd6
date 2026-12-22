@@ -7,7 +7,7 @@ import { DadosVilania, DesafioDados } from "./FerramentasMD";
 import type { Ficha } from "./ficha";
 import MesaView from "./MesaView";
 import {
-  aoMudarFichas, definirCenario, definirCombate, definirPedido, definirRodada, enviarRolagem, gravarInimigos,
+  aoMudarFichas, dentroDoOwlbear, definirCenario, definirCombate, definirPedido, definirRodada, enviarRolagem, gravarInimigos,
   lerInimigos, obterTodasFichas, salvarFichaDe,
 } from "./obr";
 import type { EntradaInfo, FichaSalva, Inimigo, Jogador, Pedido } from "./obr";
@@ -21,6 +21,8 @@ interface Props {
   pedido: Pedido | null;
   aplicarATodos: (mudar: (f: Ficha) => Partial<Ficha>) => Promise<void>;
   mostrarErro: (e: unknown) => void;
+  /** Abre a criação guiada para uma ficha que será entregue depois. */
+  criarPronta: () => void;
   logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id?: string) => void;
 }
 
@@ -172,7 +174,7 @@ function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jog
   );
 }
 
-export default function MestreView({ jogador, emCombate, rodada, cenario, pedido, aplicarATodos, mostrarErro, logar }: Props) {
+export default function MestreView({ jogador, emCombate, rodada, cenario, pedido, aplicarATodos, mostrarErro, logar, criarPronta }: Props) {
   const [fichas, setFichas] = useState<FichaSalva[]>([]);
   const [municao, setMunicao] = useState(0);
   const [confirmar, setConfirmar] = useState(false);
@@ -247,7 +249,8 @@ export default function MestreView({ jogador, emCombate, rodada, cenario, pedido
       {cenario && <DesafioDados logar={logar} />}
       {cenario && <DadosVilania logar={logar} />}
 
-      <MesaView />
+      {dentroDoOwlbear && <button className="ficha-btn" onClick={criarPronta}>✨ Criar personagem pronta</button>}
+      <MesaView prontas={!cenario} />
 
       <button className={`combate-toggle cenario-toggle ${cenario ? "ativo" : ""}`} onClick={() => definirCenario(!cenario).catch(mostrarErro)}>
         <span>🌍 Cenário: Mundo Devastado</span>

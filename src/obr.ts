@@ -6,7 +6,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import type { DadoCritico, Difficulty, Rodada, Rolagem } from "./ezd6";
 import { lista } from "./catalogo";
-import { compactarFicha, normalizarFicha, recuperarPendente } from "./ficha";
+import { FICHA_PADRAO, compactarFicha, normalizarFicha, recuperarPendente } from "./ficha";
 import type { Ficha, Pendente } from "./ficha";
 import { normalizarVeiculo } from "./veiculo";
 import type { Veiculo } from "./veiculo";
@@ -668,6 +668,24 @@ export async function assumirFicha(chave: string | null): Promise<void> {
   const dono = chave ? chave.slice(CHAVE_FICHA_PREFIXO.length) : novoId();
   if (!chave) await gravarNaSala({ [CHAVE_FICHA_PREFIXO + dono]: {} });
   localStorage.setItem(`${LOCAL_OWNER}:${salaId()}`, dono);
+}
+
+/** O mestre deixa uma ficha pronta na sala, sem mexer na própria. */
+export async function criarFichaPronta(patch: Partial<Ficha>): Promise<void> {
+  if (dentroDoOwlbear) await gravarNaSala({ [CHAVE_FICHA_PREFIXO + novoId()]: compactarFicha({ ...FICHA_PADRAO, ...patch }) });
+}
+
+export const meuId = (): string => (dentroDoOwlbear ? OBR.player.id : "");
+
+/** Quem está conectado na sala, fora eu. */
+export async function obterOutrosJogadores(): Promise<{ id: string; nome: string }[]> {
+  if (!dentroDoOwlbear) return [];
+  return (await OBR.party.getPlayers()).map((p) => ({ id: p.id, nome: p.name }));
+}
+
+export function aoMudarOutrosJogadores(cb: (l: { id: string; nome: string }[]) => void): () => void {
+  if (!dentroDoOwlbear) return () => {};
+  return OBR.party.onChange((l) => cb(l.map((p) => ({ id: p.id, nome: p.name }))));
 }
 
 export interface FichaSalva {

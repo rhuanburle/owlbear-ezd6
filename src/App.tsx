@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { Difficulty, Rodada } from "./ezd6";
 import {
   alterarTodasFichas, aoMudarAlvo, aoMudarCenario, aoMudarCombate, aoMudarJogador, aoMudarMinhaFicha,
-  aoMudarPedido, aoMudarRodada, aoMudarVeiculos, aoReceberRolagem, assumirFicha, dentroDoOwlbear, enviarRolagem,
+  aoMudarFichas, aoMudarPedido, aoMudarRodada, criarFichaPronta, meuId, salvarFichaDe, obterTodasFichas, aoMudarVeiculos, aoReceberRolagem, assumirFicha, dentroDoOwlbear, enviarRolagem,
   guardarPendente, lerHistorico, lerPendente, limparPendente, obterAlvo, obterCenario, obterCombate, obterFicha, obterJogador,
   obterPedido, obterRodada, obterVeiculos, quandoPronto, registrarNoHistorico, salvarFicha, salvarFichaAoFechar,
   salvarVeiculos,
 } from "./obr";
-import type { EntradaInfo, EntradaMagia, Jogador, LogEntry, Pedido } from "./obr";
+import type { EntradaInfo, EntradaMagia, FichaSalva, Jogador, LogEntry, Pedido } from "./obr";
 import { FICHA_PADRAO } from "./ficha";
 import type { Ficha, Pendente } from "./ficha";
 import type { Veiculo } from "./veiculo";
@@ -28,7 +28,7 @@ export default function App() {
   const [cenario, setCenario] = useState(false); // "Mundo Devastado" ligado/desligado (mestre)
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [carregada, setCarregada] = useState(false);
-  const [criando, setCriando] = useState(false); // criação guiada aberta
+  const [criando, setCriando] = useState<false | "minha" | "pronta">(false); // criação guiada aberta
   const [log, setLog] = useState<LogEntry[]>([]);
   const [ficha, setFicha] = useState<Ficha>(FICHA_PADRAO);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
@@ -223,18 +223,43 @@ export default function App() {
   }
 
   /** Assume outra ficha da sala (ex.: troquei de aparelho) ou começa uma em branco. */
-  async function trocarFicha(chave: string | null) {
+  async function trocarFicha(chave: string | null): Promise<boolean> {
     try {
       await gravarPendente();
-      if (temPendencia()) return; // a atual não foi salva; o erro já está na tela
+      if (temPendencia()) return false; // a atual não foi salva; o erro já está na tela
       await assumirFicha(chave);
       const f = await obterFicha();
       fichaRef.current = f;
       setFicha(f);
+      return true;
     } catch (e) {
       mostrarErro(e);
+      return false;
     }
   }
+
+  // Ficha que o mestre me entregou: passo a usá-la.
+  const recebendoRef = useRef(false);
+  useEffect(() => {
+    // Com a criação aberta, concluir gravaria por cima da ficha recebida: espera fechar.
+    if (!carregada || criando || !dentroDoOwlbear) return;
+    async function receber(fichas: FichaSalva[]) {
+      const minha = fichas.find((f) => f.ficha.entregueA === meuId());
+      if (!minha || recebendoRef.current) return;
+      recebendoRef.current = true;
+      try {
+        if (await trocarFicha(minha.chave)) {
+          await salvarFichaDe(minha.chave, { entregueA: "" });
+        }
+      } catch (e) {
+        mostrarErro(e);
+      } finally {
+        recebendoRef.current = false;
+      }
+    }
+    obterTodasFichas().then(receber);
+    return aoMudarFichas(receber);
+  }, [carregada, criando]);
 
   /** Atualiza a lista de veículos (estado imediato) e persiste com debounce (igual à ficha). */
   function atualizarVeiculos(lista: Veiculo[]) {
@@ -269,9 +294,12 @@ export default function App() {
           cenario={cenario}
           cancelar={() => setCriando(false)}
           concluir={(f) => {
-            atualizarFicha(f);
+            if (criando === "pronta") criarFichaPronta(f).catch(mostrarErro);
+            else {
+              atualizarFicha(f);
+              setAba("jogar");
+            }
             setCriando(false);
-            setAba("jogar");
           }}
         />
       </div>
@@ -306,7 +334,7 @@ export default function App() {
       {semPersonagem && (aba === "ficha" || (aba === "jogar" && !ehMestre)) && (
         <section className="convite">
           <p>Você ainda não tem personagem nesta sala.</p>
-          <button className="rolar" onClick={() => setCriando(true)}>
+          <button className="rolar" onClick={() => setCriando("minha")}>
             ✨ Criar personagem
           </button>
           {aba === "jogar" && <button onClick={() => setAba("ficha")}>Já tenho uma, ou quero preencher à mão</button>}
@@ -338,7 +366,7 @@ export default function App() {
           emCombate={emCombate}
           rodada={rodada}
           trocarFicha={trocarFicha}
-          recriar={() => setCriando(true)}
+          recriar={() => setCriando("minha")}
         />
       )}
       {aba === "veiculos" && cenario && (
@@ -352,6 +380,7 @@ export default function App() {
           cenario={cenario}
           pedido={pedido}
           aplicarATodos={aplicarATodos}
+          criarPronta={() => setCriando("pronta")}
           logar={logar}
           mostrarErro={mostrarErro}
         />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { aoMudarFichas, obterTodasFichas, quandoPronto, removerFicha, salvarFichaDe } from "./obr";
+import { aoMudarFichas, aoMudarOutrosJogadores, criarFichaPronta, dentroDoOwlbear, obterOutrosJogadores, obterTodasFichas, quandoPronto, removerFicha, salvarFichaDe } from "./obr";
 import type { FichaSalva } from "./obr";
+import { FICHAS_PRONTAS } from "./prontas";
 import { descansar, textoArmadura } from "./ficha";
 import type { Ficha } from "./ficha";
 import "./MesaView.css";
@@ -17,18 +18,21 @@ function BarraVida({ atual, max }: { atual: number; max: number }) {
   );
 }
 
-export default function MesaView() {
+export default function MesaView({ prontas }: { prontas: boolean }) {
   const [fichas, setFichas] = useState<FichaSalva[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [removendo, setRemovendo] = useState<string | null>(null); // 2º toque confirma
+  const [jogadores, setJogadores] = useState<{ id: string; nome: string }[]>([]);
   const fichasRef = useRef(fichas);
   fichasRef.current = fichas;
 
   useEffect(() => {
     quandoPronto(() => {
       obterTodasFichas().then(setFichas);
+      obterOutrosJogadores().then(setJogadores);
     });
-    return aoMudarFichas(setFichas);
+    const cancelamentos = [aoMudarFichas(setFichas), aoMudarOutrosJogadores(setJogadores)];
+    return () => cancelamentos.forEach((c) => c());
   }, []);
 
   /** Ajusta a ficha de um jogador (síncrono no ref, à prova de duplo-clique) e grava. */
@@ -49,10 +53,41 @@ export default function MesaView() {
     );
   }
 
+  /** Só uma ficha espera por jogador: a última entrega vale. */
+  function entregar(chave: string, id: string) {
+    if (id) fichasRef.current.filter((f) => f.chave !== chave && f.ficha.entregueA === id)
+      .forEach((f) => ajustar(f.chave, () => ({ entregueA: "" })));
+    ajustar(chave, () => ({ entregueA: id }));
+  }
+
+  /** Cria na sala uma cópia da ficha pronta, já entregue se escolhi um jogador. */
+  function usarPronta(ficha: Partial<Ficha>, destino: string) {
+    const id = destino === "sala" ? "" : destino;
+    if (id) fichasRef.current.filter((f) => f.ficha.entregueA === id)
+      .forEach((f) => ajustar(f.chave, () => ({ entregueA: "" })));
+    criarFichaPronta({ ...ficha, entregueA: id }).then(
+      () => setErro(null),
+      (e: unknown) => setErro(e instanceof Error ? e.message : "Não foi possível salvar na sala."),
+    );
+  }
+
   const comNome = fichas.filter((f) => f.ficha.nome.trim() || f.ficha.especie.trim());
 
   return (
     <div className="mesa">
+      {prontas && dentroDoOwlbear && (
+        <>
+          <p className="mesa-dica">Fichas prontas</p>
+          {FICHAS_PRONTAS.map((pronta) => (
+            <select key={pronta.nome} value="" aria-label={`Ficha pronta ${pronta.nome}`}
+              onChange={(e) => usarPronta(pronta.ficha, e.target.value)}>
+              <option value="">{pronta.nome}: passar para…</option>
+              <option value="sala">Só deixar na sala</option>
+              {jogadores.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
+            </select>
+          ))}
+        </>
+      )}
       <p className="mesa-dica">Personagens nesta sala</p>
       {erro && <div className="aviso-erro">⚠️ {erro}</div>}
       {comNome.length === 0 && (
@@ -151,6 +186,17 @@ export default function MesaView() {
                   </div>
                 )}
               </div>
+            )}
+
+            {jogadores.length > 0 && (
+              <select
+                aria-label={`Entregar ${p.nome} a um jogador`}
+                value={p.entregueA}
+                onChange={(e) => entregar(c, e.target.value)}
+              >
+                <option value="">🎁 Entregar a um jogador…</option>
+                {jogadores.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
+              </select>
             )}
 
             <button

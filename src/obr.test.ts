@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { FICHA_PADRAO } from "./ficha";
+import { FICHAS_PRONTAS } from "./prontas";
 
 // Sala falsa: getMetadata/setMetadata assíncronos, com merge no topo, como no Owlbear.
 const sala = vi.hoisted(() => ({ md: {} as Record<string, unknown> }));
@@ -109,4 +110,18 @@ it("restos de uma ficha removida não valem para a nova", async () => {
   sala.md[`com.ezd6.toolkit/v:${dono}:vidaAtual`] = [1, "abcde"];
   await obr.salvarFicha({ nome: "Nova", vidaAtual: 5 }, { ...FICHA_PADRAO, nome: "Nova", vidaAtual: 5 });
   expect((await obr.obterFicha()).vidaAtual).toBe(5);
+});
+
+it("o mestre cria fichas prontas sem mexer na própria, e elas cabem na sala", async () => {
+  await obr.salvarFicha({ nome: "Mestre" }, { ...FICHA_PADRAO, nome: "Mestre" });
+  for (const p of FICHAS_PRONTAS) await obr.criarFichaPronta({ ...p.ficha, entregueA: "j1" });
+  const fichas = await obr.obterTodasFichas();
+  expect(fichas).toHaveLength(7);
+  expect((await obr.obterFicha()).nome).toBe("Mestre");
+
+  const entregue = fichas.find((f) => f.ficha.nome === "Escaldo")!;
+  await obr.assumirFicha(entregue.chave);
+  await obr.salvarFichaDe(entregue.chave, { entregueA: "" });
+  expect(await obr.obterFicha()).toMatchObject({ nome: "Escaldo", entregueA: "" });
+  expect(JSON.stringify(sala.md).length).toBeLessThan(8000);
 });
