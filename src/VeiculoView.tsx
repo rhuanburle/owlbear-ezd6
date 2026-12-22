@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { EntradaInfo } from "./obr";
 import {
   ORDEM_PORTE,
   PORTES,
   avaliarTM,
+  colidir,
   resultadoSUE,
   rolarColisao,
   rolarUmDado,
@@ -11,12 +13,80 @@ import {
   textoSUE,
   veiculoPadrao,
 } from "./veiculo";
-import type { Porte, ResultadoTM, Veiculo } from "./veiculo";
+import type { Colisao, Porte, ResultadoTM, Veiculo } from "./veiculo";
 import "./VeiculoView.css";
 
 interface Props {
   veiculos: Veiculo[];
   setVeiculos: (lista: Veiculo[]) => void;
+  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">) => void;
+}
+
+/** Colisão entre dois veículos da lista: rola tudo e já aplica os Golpes. */
+function Batida({ veiculos, setVeiculos, logar }: Props) {
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [ta, setTa] = useState(false);
+  const [tb, setTb] = useState(false);
+  const [res, setRes] = useState<{ c: Colisao; de: string; em: string } | null>(null);
+  const va = veiculos.find((v) => v.id === a);
+  const vb = veiculos.find((v) => v.id === b && v.id !== a);
+  const nome = (v: Veiculo) => v.nome || "Veículo sem nome";
+
+  function bater() {
+    if (!va || !vb) return;
+    const c = colidir(va.porte, vb.porte, ta, tb);
+    setVeiculos(
+      veiculos.map((v) => {
+        const n = v.id === va.id ? c.golpesAtacante : v.id === vb.id ? c.golpesAlvo : 0;
+        return n > 0 ? { ...v, golpesAtual: Math.max(0, v.golpesAtual - n) } : v;
+      }),
+    );
+    setRes({ c, de: nome(va), em: nome(vb) });
+    logar({
+      icone: "🚗",
+      dados: [c.duelo.atacante, c.duelo.alvo],
+      desfecho: c.resultado === "venceu" ? "sucesso" : c.resultado === "perdeu" ? "falha" : "neutro",
+      texto: `Colisão! ${nome(va)} sofre ${c.golpesAtacante}, ${nome(vb)} sofre ${c.golpesAlvo}`,
+    });
+  }
+  const escolha = (valor: string, mudar: (x: string) => void, rotulo: string) => (
+    <select aria-label={rotulo} value={valor} onChange={(e) => mudar(e.target.value)}>
+      <option value="">{rotulo}…</option>
+      {veiculos.map((v) => <option key={v.id} value={v.id}>{nome(v)}</option>)}
+    </select>
+  );
+  const tm = (x: ResultadoTM | null, quem: string) =>
+    x && <li>{quem} faz manobra 4+: {x.natural} ({x.sucesso ? "controlou" : `falhou, ${x.golpes} Golpe${x.golpes > 1 ? "s" : ""}`})</li>;
+
+  return (
+    <details className="bloco">
+      <summary>💥 Colisão entre veículos</summary>
+      <div className="mestre-linha">
+        {escolha(a, setA, "Quem bate")}
+        <label><input type="checkbox" checked={ta} onChange={(e) => setTa(e.target.checked)} /> Trunfo</label>
+      </div>
+      <div className="mestre-linha">
+        {escolha(b, setB, "Em quem")}
+        <label><input type="checkbox" checked={tb} onChange={(e) => setTb(e.target.checked)} /> Trunfo</label>
+      </div>
+      <button className="ficha-btn perigo" disabled={!va || !vb} onClick={bater}>💥 Bater! (aplica os Golpes)</button>
+      {res && (
+        <ul className="batida-res">
+          <li>
+            Duelo {res.c.duelo.atacante} × {res.c.duelo.alvo}:{" "}
+            {{ venceu: `${res.de} acerta em cheio`, empate: "empate, os dois perdem o controle", perdeu: `${res.em} escapa` }[res.c.resultado]}
+          </li>
+          {res.c.dano > 0 && <li>Dano de Colisão: {res.c.dano}</li>}
+          {tm(res.c.tmAtacante, res.de)}
+          {tm(res.c.tmAlvo, res.em)}
+          <li>
+            <b>Depois das salvaguardas estruturais: {res.de} −{res.c.golpesAtacante}, {res.em} −{res.c.golpesAlvo}</b>
+          </li>
+        </ul>
+      )}
+    </details>
+  );
 }
 
 // Ação de veículo em andamento (mostrada sob o veículo correspondente).
@@ -34,7 +104,7 @@ function novoId(): string {
   }
 }
 
-export default function VeiculoView({ veiculos, setVeiculos }: Props) {
+export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
   const [acao, setAcao] = useState<Acao | null>(null);
   const [tmDif, setTmDif] = useState(3);
 
@@ -196,6 +266,8 @@ export default function VeiculoView({ veiculos, setVeiculos }: Props) {
           </section>
         );
       })}
+
+      {veiculos.length > 1 && <Batida veiculos={veiculos} setVeiculos={setVeiculos} logar={logar} />}
 
       <p className="veh-ref">
         <b>Atacar veículo:</b> 3+ devagar · 4+ rápido · 5+ corpo a corpo. Karma não vale em Colisão/SUE — mas

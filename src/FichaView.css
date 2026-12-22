@@ -376,3 +376,5 @@
   cursor: pointer;
   font-weight: bold;
 }
+.resumo-opcao { margin: 6px 0; font-size: 13px; line-height: 1.35; }
+.bloco select { width: 100%; padding: 8px; border: none; border-radius: 8px; background: #3a3a44; color: var(--texto); }

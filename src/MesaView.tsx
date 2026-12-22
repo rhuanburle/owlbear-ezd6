@@ -53,7 +53,7 @@ export default function MesaView() {
 
   return (
     <div className="mesa">
-      <p className="mesa-dica">Fichas dos jogadores nesta sala. Você pode ajustar como mestre.</p>
+      <p className="mesa-dica">Personagens nesta sala</p>
       {erro && <div className="aviso-erro">⚠️ {erro}</div>}
       {comNome.length === 0 && (
         <p className="vazio">Nenhuma ficha preenchida ainda. Peça aos jogadores para abrir a aba Ficha.</p>

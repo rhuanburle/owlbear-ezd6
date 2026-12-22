@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { livreNaRodada, rolarUmDado } from "./ezd6";
-import type { Rodada } from "./ezd6";
+import { useEffect, useState } from "react";
+import { ACOES, INCLINACOES, inclinacaoPorId, lista, opcoesDe, trilhaPorId } from "./catalogo";
 import { aoMudarFichas, chaveFicha, dentroDoOwlbear, obterTodasFichas } from "./obr";
 import type { FichaSalva } from "./obr";
 import { NIVEIS_RIQUEZA, PADROES_VIDA, textoArmadura } from "./ficha";
@@ -12,10 +11,10 @@ interface Props {
   atualizar: (patch: Partial<Ficha> | ((f: Ficha) => Partial<Ficha>)) => void;
   /** Cenário "Mundo Devastado" ligado: mostra os trackers extras (miasma, poder, contaminação…). */
   cenario?: boolean;
-  emCombate: boolean;
-  rodada: Rodada;
   /** Assume outra ficha desta sala (null = nova em branco). */
   trocarFicha: (chave: string | null) => void;
+  /** Abre a criação guiada. */
+  recriar: () => void;
 }
 
 const CONTAGIOS: { id: Ficha["contagio"]; nome: string }[] = [
@@ -84,74 +83,73 @@ function TrocarFicha({ semNome, trocar }: { semNome: boolean; trocar: Props["tro
   );
 }
 
-type TipoSave = "armadura" | "milagre" | "morte";
-type Save = { natural: number; karma: number; limiar: number; tipo: TipoSave };
+/** Vantagens compradas com XP (Mundo Devastado, pág. 109). */
+function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
+  const trilha = trilhaPorId(ficha.trilhaId);
+  const tem = lista(ficha.inclIds);
+  const comprar = (custo: number, ganho: (f: Ficha) => Partial<Ficha>) =>
+    atualizar((f) => (f.xp < custo ? {} : { xp: f.xp - custo, ...ganho(f) }));
+  const outroTraquejo = trilha?.traquejos?.find((x) => !lista(ficha.traquejo).includes(x.id));
+  return (
+    <details className="bloco">
+      <summary>📈 Experiência: {ficha.xp} XP</summary>
+      <div className="mestre-linha">
+        <button className="ficha-btn" onClick={() => atualizar((f) => ({ xp: Math.max(0, f.xp - 1) }))}>− XP</button>
+        <button className="ficha-btn" onClick={() => atualizar((f) => ({ xp: f.xp + 1 }))}>+ XP</button>
+      </div>
+      <button className="ficha-btn" disabled={ficha.xp < 2 || ficha.dadosPoderMax >= 6}
+        onClick={() => comprar(2, (f) => ({ dadosPoderMax: f.dadosPoderMax + 1, dadosPoder: f.dadosPoder + 1 }))}>
+        🔋 +1 Dado de Poder (2 XP, até 6)
+      </button>
+      <button className="ficha-btn" disabled={ficha.xp < 4}
+        onClick={() => comprar(4, (f) => ({ vidaMax: f.vidaMax + 1, vidaAtual: f.vidaAtual + 1 }))}>
+        ❤️ +1 Golpe de Vida (4 XP, até 2 vezes)
+      </button>
+      {outroTraquejo && (
+        <button className="ficha-btn" disabled={ficha.xp < 4}
+          onClick={() => comprar(4, (f) => ({
+            traquejo: [...lista(f.traquejo), outroTraquejo.id].join(","),
+            trunfosHabilidades: `${f.trunfosHabilidades}\n${outroTraquejo.nome}`.trim(),
+          }))}>
+          ⭐ {outroTraquejo.nome} (4 XP)
+        </button>
+      )}
+      {trilha && (
+        <select value="" disabled={ficha.xp < 3} aria-label="Comprar inclinação"
+          onChange={(e) => {
+            const nova = inclinacaoPorId(e.target.value);
+            if (!nova) return;
+            comprar(3, (f) => ({
+              inclIds: [...lista(f.inclIds), nova.id].join(","),
+              inclinacoes: `${f.inclinacoes}\n${nova.nome}`.trim(),
+              suprimentosMax: f.suprimentosMax + (nova.fx?.suprimentosMax ?? 0),
+              armadura: Math.max(2, f.armadura - (nova.fx?.armadura ?? 0)),
+              karmaSessao: Math.max(f.karmaSessao, nova.fx?.karmaSessao ?? 0),
+            }));
+          }}>
+          <option value="">Comprar inclinação (3 XP)…</option>
+          {trilha.listas.flatMap((l) => INCLINACOES[l.lista]).filter((i) => !tem.includes(i.id)).map((i) => (
+            <option key={i.id} value={i.id}>{i.nome}: {i.desc}</option>
+          ))}
+        </select>
+      )}
+      <div className="mestre-linha">
+        <button className="ficha-btn" disabled={ficha.dadosPoder < 1}
+          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 1, karma: f.karma + 2 }))}>
+          🔋 → +2 Karma
+        </button>
+        <button className="ficha-btn" disabled={ficha.dadosPoder < 2}
+          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 2, dadosHeroicos: f.dadosHeroicos + 1 }))}>
+          🔋🔋 → +1 Dado Heroico
+        </button>
+      </div>
+    </details>
+  );
+}
 
-export default function FichaView({
-  ficha,
-  atualizar,
-  cenario = false,
-  emCombate,
-  rodada,
-  trocarFicha,
-}: Props) {
-  // Salvaguarda em andamento (armadura ou milagrosa): d6 rolado; Karma melhora; Dado Heroico re-rola.
-  const [save, setSave] = useState<Save | null>(null);
-  const saveRef = useRef(save); // leitura síncrona (à prova de duplo-clique)
-  saveRef.current = save;
-  const [limiarMilagre, setLimiarMilagre] = useState(4); // número exigido (o IC anuncia)
-  // Escudo (Mundo Devastado): uma 2ª salvaguarda de armadura por RODADA. Em combate
-  // o uso fica marcado na ficha; fora dele, vale um uso por salvaguarda.
-  const [escudoNesteGolpe, setEscudoNesteGolpe] = useState(false);
-  const escudoLivre = !escudoNesteGolpe && livreNaRodada(ficha.escudoRodada, emCombate, rodada);
-
-  const umNaturalSave = save?.natural === 1;
-  const valorSave = save ? Math.min(6, save.natural + (umNaturalSave ? 0 : save.karma)) : 0;
-  const salvou = !!save && valorSave >= save.limiar;
-
-  function definirSave(s: Save | null) {
-    saveRef.current = s;
-    setSave(s);
-  }
-  function rolarSave(limiar: number, tipo: TipoSave) {
-    if (limiar < 2) return;
-    if (tipo === "armadura") setEscudoNesteGolpe(false);
-    definirSave({ natural: rolarUmDado(), karma: 0, limiar, tipo });
-  }
-  // Dano Massivo (pág. 107): rola várias salvaguardas de armadura de uma vez.
-  const [massivoN, setMassivoN] = useState(2);
-  const [massivoRes, setMassivoRes] = useState<{ dados: number[]; falhas: number } | null>(null);
-  function rolarMassivo() {
-    if (ficha.armadura < 2) return;
-    const dados = Array.from({ length: massivoN }, () => rolarUmDado());
-    const falhas = dados.filter((d) => d < ficha.armadura).length;
-    setMassivoRes({ dados, falhas });
-  }
-  function usarEscudo() {
-    const s = saveRef.current;
-    if (!s || s.tipo !== "armadura" || !ficha.escudo || !escudoLivre) return;
-    setEscudoNesteGolpe(true);
-    if (emCombate) atualizar({ escudoRodada: rodada.id });
-    // 2ª salvaguarda com o escudo: precisa tirar um 6 (pág. 7), independente do limiar da armadura.
-    definirSave({ natural: rolarUmDado(), karma: 0, limiar: 6, tipo: "armadura" });
-  }
-  function addKarmaSave() {
-    const s = saveRef.current;
-    if (!s || s.natural === 1 || ficha.karma <= 0) return; // 1 natural: só Dado Heroico
-    if (Math.min(6, s.natural + s.karma) >= s.limiar) return; // já salvou
-    definirSave({ ...s, karma: s.karma + 1 });
-    atualizar((f) => ({ karma: Math.max(0, f.karma - 1) }));
-  }
-  function heroicoSave() {
-    const s = saveRef.current;
-    if (!s || ficha.dadosHeroicos <= 0) return;
-    atualizar((f) => ({ dadosHeroicos: Math.max(0, f.dadosHeroicos - 1) }));
-    definirSave({ ...s, natural: rolarUmDado(), karma: 0 });
-  }
-  function sofrerGolpe() {
-    atualizar((f) => ({ vidaAtual: Math.max(0, f.vidaAtual - 1) }));
-    definirSave(null);
-  }
+export default function FichaView({ ficha, atualizar, cenario = false, trocarFicha, recriar }: Props) {
+  const treinadas = lista(ficha.trunfosExtras);
+  const conhecidas = opcoesDe(ficha);
 
   return (
     <div className="ficha">
@@ -171,12 +169,6 @@ export default function FichaView({
       </div>
 
       {dentroDoOwlbear && <TrocarFicha semNome={!ficha.nome.trim()} trocar={trocarFicha} />}
-
-      {cenario && ficha.vidaAtual <= 0 && !save && (
-        <button className="ficha-btn perigo" onClick={() => rolarSave(6, "morte")}>
-          ☠️ Rolar morte iminente (6+)
-        </button>
-      )}
 
       <div className="ficha-linha">
         <Campo rotulo="Espécie" valor={ficha.especie} onChange={(v) => atualizar({ especie: v })} />
@@ -224,94 +216,18 @@ export default function FichaView({
             <option value={2}>2-6</option>
           </select>
           <div className="mec-mini">Ignora golpe: {textoArmadura(ficha.armadura)}</div>
-          <button
-            className="ficha-btn"
-            disabled={ficha.armadura < 2 || !!save}
-            onClick={() => rolarSave(ficha.armadura, "armadura")}
-          >
-            Salvaguarda
-          </button>
+          <label className="mec-mini">
+            {cenario ? "Evasiva" : "Milagrosa"}{" "}
+            <select value={ficha.milagrosa} onChange={(e) => atualizar({ milagrosa: Number(e.target.value) })}>
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {textoArmadura(n)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </section>
-
-      {/* Salvaguarda milagrosa: quedas, fogo, veneno... (número exigido pelo IC) */}
-      <div className="mec-bloco milagrosa">
-        <h3>✨ Salvaguarda milagrosa</h3>
-        <div className="mec-mini">Iguale ou supere o número exigido (o IC anuncia), senão sofra 1 Golpe.</div>
-        <div className="milagrosa-lim">
-          <span>Alvo:</span>
-          <button onClick={() => setLimiarMilagre(Math.max(2, limiarMilagre - 1))}>−</button>
-          <b>{limiarMilagre}+</b>
-          <button onClick={() => setLimiarMilagre(Math.min(6, limiarMilagre + 1))}>+</button>
-        </div>
-        <button className="ficha-btn" disabled={!!save} onClick={() => rolarSave(limiarMilagre, "milagre")}>
-          Rolar salvaguarda milagrosa
-        </button>
-      </div>
-
-      {/* Fluxo compartilhado da salvaguarda em andamento (armadura, milagrosa ou morte iminente) */}
-      {save && (
-        <div className="save-flow destaque">
-          <div className="save-titulo">
-            {save.tipo === "armadura"
-              ? "🛡️ Salvaguarda de armadura"
-              : save.tipo === "morte"
-                ? "☠️ Morte iminente"
-                : "✨ Salvaguarda milagrosa"}{" "}
-            — alvo {save.limiar}+
-          </div>
-          <div className={`save-dado ${salvou ? "ok" : "falha"}`}>
-            🎲 {save.natural}
-            {save.karma > 0 && <span className="save-k">+{save.karma}</span>}
-            {" = "}
-            {valorSave}
-          </div>
-          {salvou ? (
-            <>
-              <div className="save-res ok">
-                {save.tipo === "armadura"
-                  ? "🛡️ Golpe ignorado!"
-                  : save.tipo === "morte"
-                    ? "🫀 Sobreviveu (caído, sem agir)!"
-                    : "✨ Salvou!"}
-              </div>
-              <button className="ficha-btn" onClick={() => definirSave(null)}>
-                OK
-              </button>
-            </>
-          ) : (
-            <>
-              {umNaturalSave && <div className="save-res falha">1 natural — só o Dado Heroico salva.</div>}
-              <div className="save-acoes">
-                <button
-                  className="ficha-btn"
-                  disabled={umNaturalSave || ficha.karma <= 0}
-                  onClick={addKarmaSave}
-                >
-                  💠 +1 Karma
-                </button>
-                <button className="ficha-btn" disabled={ficha.dadosHeroicos <= 0} onClick={heroicoSave}>
-                  ✨ Dado Heroico
-                </button>
-              </div>
-              {cenario && save.tipo === "armadura" && ficha.escudo && escudoLivre && (
-                <button className="ficha-btn" onClick={usarEscudo}>
-                  🛡️ Usar escudo (2ª salvaguarda)
-                </button>
-              )}
-              {save.tipo === "morte" ? (
-                <button className="ficha-btn perigo" onClick={() => definirSave(null)}>
-                  💀 Tombou
-                </button>
-              ) : (
-                <button className="ficha-btn perigo" onClick={sofrerGolpe}>
-                  💥 Sofrer 1 Golpe
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
 
       {/* Cenário "Mundo Devastado": trackers extras (só quando o cenário está ligado) */}
       {cenario && (
@@ -334,7 +250,7 @@ export default function FichaView({
                   +
                 </button>
               </div>
-              <div className="mec-mini nota">Rola no Rolar; salva com um 6.</div>
+              <div className="mec-mini nota">Salva com um 6.</div>
             </div>
 
             <div className="mec-bloco">
@@ -370,7 +286,7 @@ export default function FichaView({
                 disabled={ficha.dadosPoderMax === 0}
                 onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoderMax }))}
               >
-                Resetar sessão
+                Recuperar todos
               </button>
             </div>
           </div>
@@ -468,72 +384,46 @@ export default function FichaView({
             <div className="mec-mini nota">−1/dia · tiroteio −1 (rifle/SMG −2)</div>
           </div>
 
-          {/* Atordoamento (pág. 101) */}
-          <label className="md-escudo">
-            <input
-              type="checkbox"
-              checked={ficha.atordoado}
-              onChange={(e) => atualizar({ atordoado: e.target.checked })}
-            />
-            💫 Atordoado <small>(Estorvo em tudo e não corre no próximo turno)</small>
-          </label>
-
-          {/* Morte iminente (pág. 107): último Golpe → 6 sobrevive caído. Karma/Heroico valem. */}
-          <div className="mec-bloco">
-            <h3>☠️ Morte iminente</h3>
-            <div className="mec-mini">No último Golpe, role: num 6 você sobrevive caído (Karma e Dado Heroico valem).</div>
-            <button className="ficha-btn perigo" disabled={!!save} onClick={() => rolarSave(6, "morte")}>
-              Rolar salvaguarda de morte (6+)
-            </button>
-          </div>
-
-          {/* Dano Massivo (pág. 107): várias salvaguardas de armadura de uma vez */}
-          <div className="mec-bloco">
-            <h3>💢 Dano Massivo</h3>
-            <div className="mec-mini">Sofreu vários Golpes de uma vez? Role todas as salvaguardas de armadura juntas.</div>
-            <div className="milagrosa-lim">
-              <span>Golpes:</span>
-              <button onClick={() => setMassivoN(Math.max(1, massivoN - 1))}>−</button>
-              <b>{massivoN}</b>
-              <button onClick={() => setMassivoN(Math.min(12, massivoN + 1))}>+</button>
-            </div>
-            <button className="ficha-btn" disabled={ficha.armadura < 2} onClick={rolarMassivo}>
-              {ficha.armadura < 2 ? "Defina a armadura primeiro" : `Rolar ${massivoN}× armadura (${textoArmadura(ficha.armadura)})`}
-            </button>
-            {massivoRes && (
-              <div className="massivo-res">
-                🎲 {massivoRes.dados.join(", ")} → <b>{massivoRes.falhas}</b> Golpe
-                {massivoRes.falhas !== 1 ? "s" : ""} sofrido{massivoRes.falhas !== 1 ? "s" : ""}
-                {massivoRes.falhas > 0 && (
-                  <button
-                    className="ficha-btn perigo"
-                    onClick={() => {
-                      atualizar((f) => ({ vidaAtual: Math.max(0, f.vidaAtual - massivoRes.falhas) }));
-                      setMassivoRes(null);
-                    }}
-                  >
-                    💥 Sofrer {massivoRes.falhas}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Talismã (pág. 103): 1×/sessão, história do talismã → Karma */}
-          <div className="mec-bloco">
-            <h3>📿 Talismã</h3>
-            <div className="mec-mini">1×/sessão: conte uma história inédita sobre seu talismã e ganhe Karma.</div>
-            <div className="save-acoes">
-              <button className="ficha-btn" onClick={() => atualizar((f) => ({ karma: f.karma + 1 }))}>
-                +1 Karma
-              </button>
-              <button className="ficha-btn" onClick={() => atualizar((f) => ({ karma: f.karma + 2 }))}>
-                +2 (ligada à aventura)
-              </button>
-            </div>
-          </div>
+          <LojaXP ficha={ficha} atualizar={atualizar} />
         </section>
       )}
+
+      {conhecidas.length > 0 && (
+        <details className="bloco">
+          <summary>📖 O que eu sei fazer</summary>
+          {conhecidas.map((o) => (
+            <p key={o.id} className="resumo-opcao">
+              <b>{o.nome}:</b> {o.desc}
+            </p>
+          ))}
+        </details>
+      )}
+
+      <details className="bloco" open={conhecidas.length === 0 && !!ficha.nome.trim()}>
+        <summary>★ Ações em que sou treinado</summary>
+        <p className="resumo-opcao">
+          Toque para ganhar Trunfo automático nessas ações
+          {conhecidas.length > 0 && ", além do que sua personagem já tem"}.
+        </p>
+        <div className="chips">
+          {ACOES.filter((a) => a.id !== "outro" && (!a.md || cenario)).map((a) => (
+            <button
+              key={a.id}
+              className={treinadas.includes(a.id) ? "ativo" : ""}
+              onClick={() =>
+                atualizar({
+                  trunfosExtras: (treinadas.includes(a.id)
+                    ? treinadas.filter((x) => x !== a.id)
+                    : [...treinadas, a.id]
+                  ).join(","),
+                })
+              }
+            >
+              {a.icone} {a.nome}
+            </button>
+          ))}
+        </div>
+      </details>
 
       {/* Campos descritivos, na ordem da ficha */}
       <Campo
@@ -571,11 +461,20 @@ export default function FichaView({
             <span className="mec-valor">{ficha.karma}</span>
             <button onClick={() => atualizar((f) => ({ karma: f.karma + 1 }))}>+</button>
           </div>
-          <div className="mec-mini nota">Gasto no rolador</div>
+          <label className="mec-mini">
+            Por sessão
+            <input type="number" min={0} value={ficha.karmaSessao}
+              onChange={(e) => atualizar({ karmaSessao: Math.max(0, Number(e.target.value) || 0) })} />
+          </label>
         </div>
 
         <div className="mec-bloco heroico">
           <h3>✨ Dado Heroico</h3>
+          <label className="mec-mini">
+            Por sessão
+            <input type="number" min={0} value={ficha.heroicosSessao}
+              onChange={(e) => atualizar({ heroicosSessao: Math.max(0, Number(e.target.value) || 0) })} />
+          </label>
           <div className="mec-controle">
             <button onClick={() => atualizar((f) => ({ dadosHeroicos: Math.max(0, f.dadosHeroicos - 1) }))}>
               −
@@ -609,6 +508,12 @@ export default function FichaView({
           ))}
         </div>
       </div>
+
+      {ficha.nome.trim() && (
+        <button className="ficha-btn" onClick={recriar}>
+          ✨ Refazer com a criação guiada (substitui os dados desta ficha)
+        </button>
+      )}
     </div>
   );
 }

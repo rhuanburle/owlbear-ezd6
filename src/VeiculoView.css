@@ -213,3 +213,4 @@
   color: var(--texto-fraco);
   line-height: 1.4;
 }
+.batida-res { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }

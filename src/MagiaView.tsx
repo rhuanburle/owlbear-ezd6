@@ -10,6 +10,7 @@ import {
 } from "./magia";
 import type { NivelPoder } from "./magia";
 import type { Ficha } from "./ficha";
+import { disponivel, marcarUso } from "./sessao";
 import "./MagiaView.css";
 
 interface Props {
@@ -26,6 +27,9 @@ interface Props {
   /** Cenário "Mundo Devastado" ligado: re-tematiza a magia como Poderes Psíquicos (mesma mecânica). */
   cenario?: boolean;
 }
+
+const OFERENDA = { id: "oferenda", escopo: "dia" as const };
+const SEM_RODADA = { id: 0, numero: 1 }; // a oferenda é por dia: a rodada não importa
 
 type Modo = "feitico" | "pergaminho" | "milagre";
 interface Resultado {
@@ -100,6 +104,7 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
   /** Passo 1: revela a oposição (o pergaminho tem NP fixo, então já rola tudo). */
   function revelar() {
     idRef.current = crypto.randomUUID();
+    if (ficha.ancorado && !ehMilagre) atualizar({ ancorado: false }); // outro feitiço quebra a âncora
     const dados = ehPergaminho ? rolarPergaminho() : [];
     definirResultado({ dados, oposicao: rolarDadosMagia(oposicaoTotal), refluxo: false });
   }
@@ -121,9 +126,10 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
   }
 
   function oferenda() {
-    // Devoção: re-rola todos os dados do milagre (1×/dia, com aval do IC — não travado aqui).
+    // Devoção: re-rola todos os dados do milagre, 1×/dia, com aval do IC.
     const r = resultadoRef.current;
-    if (!r) return;
+    if (!r || !disponivel(ficha, OFERENDA, false, SEM_RODADA)) return;
+    atualizar((f) => ({ usos: marcarUso(f, OFERENDA, false, SEM_RODADA) }));
     definirResultado({ ...r, dados: rolarDadosMagia(r.dados.length), refluxo: false });
   }
 
@@ -277,7 +283,12 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
               Golpe{av.golpesRefluxo > 1 ? "s" : ""}
             </button>
           )}
-          {avM?.desfecho === "dissipado" && (
+          {av && (desfecho === "sucesso" || desfecho === "sucesso-refluxo" || desfecho === "instantanea") && !ficha.ancorado && (
+            <button className="oferenda-btn" onClick={() => atualizar({ ancorado: true })}>
+              ⚓ Ancorar (manter ativo até sofrer um Golpe)
+            </button>
+          )}
+          {avM?.desfecho === "dissipado" && disponivel(ficha, OFERENDA, false, SEM_RODADA) && (
             <button className="oferenda-btn" onClick={oferenda}>
               🎁 Oferenda — re-rolar tudo (1×/dia, com aval do IC)
             </button>

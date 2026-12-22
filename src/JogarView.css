@@ -1,0 +1,69 @@
+.jogar { display: flex; flex-direction: column; gap: 12px; }
+.rotulo { display: block; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--texto-fraco); margin-bottom: 6px; }
+.status { background: var(--bg2); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.status-vida { display: flex; align-items: center; justify-content: space-between; font-size: 20px; letter-spacing: 2px; }
+.status-vida button { width: 32px; height: 32px; border: none; border-radius: 8px; background: #3a3a44; color: var(--texto); font-size: 18px; cursor: pointer; }
+.status-linha { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 14px; }
+.status-linha b { color: var(--karma); font-size: 16px; }
+.status-linha .bom { color: #93e0b0; background: none; border: none; font: inherit; cursor: pointer; padding: 0; }
+.acoes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.acoes button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border: 2px solid transparent; border-radius: 10px; background: var(--bg2); color: var(--texto); font-size: 11px; font-weight: bold; cursor: pointer; min-width: 0; }
+.acoes button span { font-size: 19px; }
+.acoes button i { position: absolute; top: 3px; right: 6px; color: var(--critico); font-style: normal; font-size: 13px; }
+.acoes button.ativo { border-color: var(--verde); background: var(--verde-escuro); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button, .extra-linha button, .atingido-qtd button { border: 1px solid #4a4a55; background: transparent; color: #c9c9d2; border-radius: 999px; padding: 7px 11px; font-size: 12px; cursor: pointer; }
+.chips button.ativo, .extra-linha button.ativo, .atingido-qtd button.ativo { background: var(--verde-escuro); border-color: var(--verde); color: #fff; font-weight: bold; }
+.chips button.ruim { background: #5a1f1f; border-color: var(--falha); }
+.rolar small { display: block; font-size: 12px; letter-spacing: 0; font-weight: 600; margin-top: 2px; }
+.opcoes-resultado { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+.opcoes-resultado button { padding: 11px; border: 1px solid #55555f; border-radius: 10px; background: #33333b; color: var(--texto); font-size: 14px; font-weight: bold; cursor: pointer; }
+.opcoes-resultado button.destaque { background: var(--karma); border-color: var(--karma); color: #221500; }
+.desfazer { margin-left: 8px; border: none; background: none; color: #c9c9d2; text-decoration: underline; cursor: pointer; }
+.pedido { background: #2b2350; border: 2px solid #8b6df0; border-radius: 12px; padding: 12px; font-size: 16px; }
+.pedido button { display: block; margin-top: 6px; border: none; background: none; color: #c9c9d2; font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; }
+.bloco { background: var(--bg2); border-radius: 12px; padding: 10px 12px; }
+.bloco > summary { cursor: pointer; font-weight: bold; font-size: 14px; }
+.bloco[open] > summary { margin-bottom: 10px; }
+.bloco > * + * { margin-top: 8px; }
+.habilidade { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid #3a3a44; padding-top: 8px; font-size: 13px; }
+.habilidade > div { flex: 1 1 180px; }
+.habilidade p { margin: 2px 0 0; font-size: 12px; color: #b9b9c4; }
+.habilidade button { border: none; border-radius: 8px; background: var(--verde-escuro); color: #fff; font-weight: bold; padding: 8px 10px; font-size: 12px; cursor: pointer; }
+.habilidade button:disabled { opacity: 0.45; }
+.usada, .habilidade small { color: var(--texto-fraco); font-size: 12px; }
+.extra { border-top: 1px solid #3a3a44; padding-top: 8px; font-size: 13px; }
+.extra h4 { margin: 0; font-size: 14px; }
+.extra-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; font-size: 12px; }
+.atingido { display: flex; flex-direction: column; gap: 8px; }
+.atingido-btn { width: 100%; padding: 12px; border: 2px solid #b93a3a; border-radius: 12px; background: #4a1a1a; color: #ffd9d9; font-size: 16px; font-weight: 800; cursor: pointer; }
+.atingido-btn.ok { background: var(--verde-escuro); border-color: var(--verde); color: #fff; }
+.atingido-opcoes { display: flex; flex-direction: column; gap: 6px; }
+.atingido-opcoes > button { text-align: left; padding: 11px; border: 1px solid #55555f; border-radius: 10px; background: var(--bg2); color: var(--texto); font-weight: bold; font-size: 14px; cursor: pointer; }
+.atingido-opcoes small { color: var(--texto-fraco); font-weight: normal; }
+.atingido-qtd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.atingido.fluxo { border: 2px solid #b93a3a; border-radius: 12px; padding: 12px; }
+.atingido.fluxo h3 { margin: 0; font-size: 16px; }
+.linha-save { border-radius: 10px; padding: 9px; background: var(--bg2); border-left: 4px solid var(--falha); }
+.linha-save.ok { border-left-color: var(--sucesso); }
+.linha-save-topo { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+.linha-save-topo strong { margin-left: auto; }
+.linha-save-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.linha-save-acoes button { border: none; border-radius: 8px; padding: 9px 10px; background: #44444f; color: var(--texto); font-size: 13px; font-weight: bold; cursor: pointer; }
+.linha-save-acoes button:first-child { background: var(--karma); color: #221500; }
+.convite { background: #2c3a22; border: 2px solid var(--verde); border-radius: 12px; padding: 14px; text-align: center; }
+.convite p { margin: 0 0 10px; }
+.convite .rolar { width: 100%; font-size: 18px; }
+.convite button:last-child:not(.rolar) { margin-top: 10px; border: none; background: none; color: #c9c9d2; text-decoration: underline; cursor: pointer; }
+.historico li.desfecho-neutro { border-left-color: #8b6df0; }
+.mini-dados b.vale { margin-right: 2px; }
+.mestre-bloco { background: var(--bg2); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.mestre-bloco h3 { margin: 0; font-size: 15px; }
+.mestre-bloco select, .inimigo input { background: #3a3a44; color: var(--texto); border: none; border-radius: 8px; padding: 8px; font-size: 14px; }
+.mestre-linha { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.mestre-linha > button { flex: 1 1 auto; width: auto; padding: 9px; }
+.ficha-btn.ativo { background: var(--verde-escuro); }
+.inimigo { border-top: 1px solid #3a3a44; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.inimigo input { flex: 1; min-width: 0; }
+.inimigo.fora { opacity: 0.5; }
+.jogar > .rolar { position: sticky; bottom: 8px; z-index: 2; }

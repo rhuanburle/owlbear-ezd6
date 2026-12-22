@@ -33,6 +33,8 @@ export interface EntradaRolagem {
   criticos: DadoCritico[];
   /** Estado de combate no momento da rolagem (define crítico x sucesso garantido). */
   combate: boolean;
+  /** Ação escolhida (id de catalogo.ts). */
+  acao?: string;
   /** Já foi reivindicado o +1 de Karma pela falha desta rolagem? */
   karmaGanho?: boolean;
   /** Já foi usado o Dado Heroico nesta rolagem? (bloqueia reivindicar Karma da falha) */
@@ -65,7 +67,20 @@ export interface EntradaMiasma {
   timestamp: number;
 }
 
-export type LogEntry = EntradaRolagem | EntradaMagia | EntradaMiasma;
+/** Entrada genérica: salvaguarda, habilidade, duelo, ataque inimigo, passagem de tempo… */
+export interface EntradaInfo {
+  tipo: "info";
+  id: string;
+  autor: string;
+  cor: string;
+  icone: string;
+  texto: string;
+  dados: number[];
+  desfecho: "sucesso" | "falha" | "neutro";
+  timestamp: number;
+}
+
+export type LogEntry = EntradaRolagem | EntradaMagia | EntradaMiasma | EntradaInfo;
 
 export interface Jogador {
   nome: string;
@@ -184,6 +199,42 @@ export function aoMudarCombate(cb: (combate: boolean) => void): () => void {
     return () => combateListeners.delete(cb);
   }
   return OBR.room.onMetadataChange((md) => cb(md[CHAVE_COMBATE] === true));
+}
+
+// ---------- Pedido de teste do mestre ----------
+
+export interface Pedido {
+  id: string;
+  acao: string;
+  alvo: Difficulty;
+}
+
+const CHAVE_PEDIDO = "com.ezd6.toolkit/pedido";
+let pedidoLocal: Pedido | null = null;
+const pedidoListeners = new Set<(p: Pedido | null) => void>();
+const normalizarPedido = (v: unknown): Pedido | null =>
+  v && typeof v === "object" && "id" in v ? (v as Pedido) : null;
+
+export async function obterPedido(): Promise<Pedido | null> {
+  if (!dentroDoOwlbear) return pedidoLocal;
+  return normalizarPedido((await OBR.room.getMetadata())[CHAVE_PEDIDO]);
+}
+
+export async function definirPedido(p: Pedido | null): Promise<void> {
+  if (!dentroDoOwlbear) {
+    pedidoLocal = p;
+    pedidoListeners.forEach((fn) => fn(p));
+    return;
+  }
+  await gravarNaSala({ [CHAVE_PEDIDO]: p ?? undefined });
+}
+
+export function aoMudarPedido(cb: (p: Pedido | null) => void): () => void {
+  if (!dentroDoOwlbear) {
+    pedidoListeners.add(cb);
+    return () => pedidoListeners.delete(cb);
+  }
+  return OBR.room.onMetadataChange((md) => cb(normalizarPedido(md[CHAVE_PEDIDO])));
 }
 
 // ---------- Rodada de combate (avançada pelo mestre) ----------
@@ -451,6 +502,20 @@ export async function salvarFichaDe(chave: string, patch: Partial<Ficha>): Promi
   if (dentroDoOwlbear) await gravarCampos(chave, patch, null);
 }
 
+/** O mestre aplica a mesma mudança a todas as fichas (nova sessão, fim do dia…). */
+export async function alterarTodasFichas(mudar: (f: Ficha) => Partial<Ficha>): Promise<void> {
+  if (!dentroDoOwlbear) return;
+  await enfileirar(async () => {
+    const fichas = fichasDeMetadata(await OBR.room.getMetadata());
+    if (fichas.length === 0) return;
+    await gravarNaSala(
+      Object.fromEntries(
+        fichas.map(({ chave, ficha }) => [chave, compactarFicha({ ...ficha, ...mudar(ficha) })]),
+      ),
+    );
+  });
+}
+
 /** Remove uma ficha da sala (fichas antigas ocupam o espaço limitado). */
 export async function removerFicha(chave: string): Promise<void> {
   if (dentroDoOwlbear) await enfileirar(() => OBR.room.setMetadata({ [chave]: undefined }));
@@ -472,8 +537,35 @@ export function lerHistorico(): LogEntry[] {
   return Array.isArray(l) ? (l as LogEntry[]) : [];
 }
 
-export function gravarHistorico(log: LogEntry[]): void {
-  gravarLocal(`${LOCAL_LOG}:${salaId()}`, log);
+/** Junta a entrada ao histórico salvo (mesmo id => atualiza) e devolve a lista. */
+export function registrarNoHistorico(entry: LogEntry): LogEntry[] {
+  const atual = lerHistorico();
+  const novo = atual.some((e) => e.id === entry.id)
+    ? atual.map((e) => (e.id === entry.id ? entry : e))
+    : [entry, ...atual].slice(0, 30);
+  gravarLocal(`${LOCAL_LOG}:${salaId()}`, novo);
+  return novo;
+}
+
+// ---------- Inimigos (só no navegador do mestre, para não vazar nem ocupar a sala) ----------
+
+export interface Inimigo {
+  id: string;
+  nome: string;
+  golpes: number;
+  golpesMax: number;
+  /** Número que precisa tirar para acertar. */
+  acerta: number;
+  ataques: number;
+}
+
+const LOCAL_INIMIGOS = "ezd6-toolkit-inimigos";
+export function lerInimigos(): Inimigo[] {
+  const l = lerLocal(`${LOCAL_INIMIGOS}:${salaId()}`);
+  return Array.isArray(l) ? (l as Inimigo[]) : [];
+}
+export function gravarInimigos(l: Inimigo[]): void {
+  gravarLocal(`${LOCAL_INIMIGOS}:${salaId()}`, l);
 }
 
 // ---------- Rolagens (broadcast) ----------
@@ -486,9 +578,9 @@ const receptores = new Set<(entry: LogEntry) => void>();
  * atualiza a entrada existente (usado na confirmação de crítico).
  * Fora do Owlbear, entrega direto aos ouvintes locais.
  */
-export async function enviarRolagem(entry: LogEntry): Promise<void> {
+export async function enviarRolagem(entry: LogEntry, secreta = false): Promise<void> {
   if (dentroDoOwlbear) {
-    await OBR.broadcast.sendMessage(CANAL_ROLAGEM, entry, { destination: "ALL" });
+    await OBR.broadcast.sendMessage(CANAL_ROLAGEM, entry, { destination: secreta ? "LOCAL" : "ALL" });
   } else {
     receptores.forEach((fn) => fn(entry));
   }
