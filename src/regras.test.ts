@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { adicionarDadoPoder, avaliar, golpesDeCritico, livreNaRodada, rerolarHeroico, rolar } from "./ezd6";
 import { FICHA_PADRAO, compactarFicha, descansar, normalizarFicha, recuperarPendente } from "./ficha";
 import { avaliarConjuracao } from "./magia";
+import { naturalDe } from "./salvaguarda";
 
 /** RNG que devolve as faces pedidas, em ordem. */
 const faces = (...f: number[]) => () => (f.shift()! - 1) / 6 + 0.01;
@@ -23,8 +24,29 @@ describe("Dado Heroico", () => {
     const r = rerolarHeroico(trunfo(4), 1);
     expect(r).toMatchObject({ natural: 1, umNatural: true, indiceEscolhido: 0 });
   });
-  it("depois do Dado de Poder, vale o maior", () => {
-    expect(rerolarHeroico(adicionarDadoPoder(estorvo(1, 2), 4), 3).natural).toBe(4);
+});
+
+describe("Dado de Poder", () => {
+  it("sem Estorvo soma um Trunfo: vale o maior e nunca piora", () => {
+    expect(adicionarDadoPoder(trunfo(2), 5).natural).toBe(5);
+    expect(adicionarDadoPoder(trunfo(4, 2), 1).natural).toBe(4);
+  });
+  it("com um Estorvo os dois se anulam: vale o dado do meio", () => {
+    expect(adicionarDadoPoder(estorvo(1, 5), 6)).toMatchObject({ natural: 5, umNatural: false, indiceEscolhido: 1 });
+    expect(adicionarDadoPoder(estorvo(2, 5), 1).natural).toBe(2);
+    expect(adicionarDadoPoder(estorvo(1, 5), 1).umNatural).toBe(true); // os 1s ainda contam
+  });
+  it("com dois Estorvos sobra um, e o segundo Dado de Poder anula o outro", () => {
+    const um = adicionarDadoPoder(estorvo(1, 3, 5), 6);
+    expect(um.natural).toBe(3);
+    expect(adicionarDadoPoder(um, 6).natural).toBe(5);
+  });
+  it("o Dado Heroico depois do Dado de Poder mantém a conta", () => {
+    expect(rerolarHeroico(adicionarDadoPoder(estorvo(1, 2), 4), 6).natural).toBe(4);
+  });
+  it("a salvaguarda segue a mesma regra", () => {
+    expect(naturalDe({ dados: [1, 5, 6], karma: 0, limiar: 5, estorvo: true, poder: 1 })).toBe(5);
+    expect(naturalDe({ dados: [2, 6], karma: 0, limiar: 5, poder: 1 })).toBe(6);
   });
 });
 

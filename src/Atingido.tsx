@@ -134,7 +134,7 @@ export default function Atingido({ ficha, atualizar, cenario, emCombate, rodada,
   function poder(i: number) {
     if (ficha.dadosPoder <= 0) return;
     atualizar((f) => ({ dadosPoder: f.dadosPoder - 1 }));
-    mudarLinha(i, (l) => ({ ...l, dados: [...l.dados, rolarUmDado()] }));
+    mudarLinha(i, (l) => ({ ...l, dados: [...l.dados, rolarUmDado()], poder: (l.poder ?? 0) + 1 }));
   }
   function escudo(i: number) {
     atualizar({ escudoRodada: rodada.id });

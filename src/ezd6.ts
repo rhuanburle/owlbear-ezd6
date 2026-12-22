@@ -42,6 +42,8 @@ export interface Rolagem {
   umNatural: boolean;
   /** Menor valor que é crítico (padrão 6; Golpes Brutais do Guerreiro, 5). */
   criticoEm?: number;
+  /** Dados de Poder somados depois da jogada; cada um anula um Estorvo. */
+  poder?: number;
 }
 
 export type RNG = () => number; // retorna [0, 1)
@@ -181,31 +183,38 @@ export function sucessoMiasma(dados: number[]): boolean {
 }
 
 /**
- * Dado de Poder (pág. 110): recurso comprado com XP que "reseta" ao máximo no
- * início de cada sessão. Ao contrário do Dado Heroico, NÃO substitui dados já
- * rolados — apenas ADICIONA um dado à jogada recém-feita (os 1s ainda contam),
- * funcionando "como um Trunfo, mas rolado depois". Por isso o dado que vale
- * passa a ser o MAIOR do conjunto expandido.
+ * Índice do dado que vale. Com Trunfo é o maior e com Estorvo o menor; cada Dado de
+ * Poder anula um Estorvo, isto é, sobe uma posição a partir do menor.
  */
-export function adicionarDadoPoder(r: Rolagem, novo: number): Rolagem {
-  const dados = [...r.dados, novo];
-  const indiceEscolhido = dados.reduce((maior, v, i) => (v > dados[maior] ? i : maior), 0);
+export function indiceQueVale(dados: number[], comEstorvo: boolean, poder = 0): number {
+  const ordem = dados.map((_, i) => i).sort((a, b) => dados[a] - dados[b]);
+  return ordem[comEstorvo ? Math.min(poder, ordem.length - 1) : ordem.length - 1];
+}
+
+function reavaliar(r: Rolagem, dados: number[], poder = r.poder): Rolagem {
+  const indiceEscolhido = indiceQueVale(dados, r.modo === "estorvo", poder);
   const natural = dados[indiceEscolhido];
-  // Passa a valer o maior: o modo acompanha, para um Dado Heroico posterior recalcular certo.
-  return { ...r, dados, indiceEscolhido, natural, modo: "trunfo", umNatural: natural === 1 };
+  return { ...r, dados, indiceEscolhido, natural, umNatural: natural === 1, ...(poder ? { poder } : {}) };
 }
 
 /**
- * Dado Heroico (pág. 7): joga novamente UM dado e reavalia o conjunto inteiro
- * (com Trunfo vale o maior, com Estorvo o menor). Re-rola sempre o menor dado,
- * que é a melhor escolha possível: com Trunfo nunca piora o resultado, e com
- * Estorvo é o único dado que pode melhorá-lo.
+ * Dado de Poder (MD pág. 110): não substitui dados, só acrescenta um, "como um Trunfo,
+ * mas que é rolado depois". Trunfo e Estorvo se anulam (básico, pág. 6): sem Estorvo vale
+ * o maior; com um Estorvo, nem o menor nem o maior, vale o dado do meio.
+ */
+export function adicionarDadoPoder(r: Rolagem, novo: number): Rolagem {
+  return reavaliar(r, [...r.dados, novo], (r.poder ?? 0) + 1);
+}
+
+/**
+ * Dado Heroico (pág. 7): joga novamente UM dado e reavalia o conjunto inteiro.
+ * Re-rola sempre o menor dado, que é a melhor escolha possível: nunca piora com
+ * Trunfo e, com Estorvo, é o que pode melhorar o resultado.
  */
 export function rerolarHeroico(r: Rolagem, novo: number): Rolagem {
   const dados = r.dados.slice();
   dados[dados.indexOf(Math.min(...dados))] = novo;
-  const natural = r.modo === "estorvo" ? Math.min(...dados) : Math.max(...dados);
-  return { ...r, dados, indiceEscolhido: dados.indexOf(natural), natural, umNatural: natural === 1 };
+  return reavaliar(r, dados);
 }
 
 /** Rodada de combate: `id` só cresce (marca o que já foi usado); `numero` é o exibido. */
