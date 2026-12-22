@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ACOES, acaoPorId } from "./catalogo";
 import type { AcaoId } from "./catalogo";
 import { DIFICULDADES, rolarUmDado } from "./ezd6";
@@ -10,7 +10,7 @@ import {
   aoMudarFichas, definirCenario, definirCombate, definirPedido, definirRodada, enviarRolagem, gravarInimigos,
   lerInimigos, obterTodasFichas, salvarFichaDe,
 } from "./obr";
-import type { FichaSalva, Inimigo, Jogador, Pedido } from "./obr";
+import type { EntradaInfo, FichaSalva, Inimigo, Jogador, Pedido } from "./obr";
 import { fimDoDia, novaCena, novaSessao } from "./sessao";
 
 interface Props {
@@ -21,6 +21,7 @@ interface Props {
   pedido: Pedido | null;
   aplicarATodos: (mudar: (f: Ficha) => Partial<Ficha>) => Promise<void>;
   mostrarErro: (e: unknown) => void;
+  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id?: string) => void;
 }
 
 const MODELOS: { nome: string; golpes: number; acerta: number; ataques: number }[] = [
@@ -28,6 +29,14 @@ const MODELOS: { nome: string; golpes: number; acerta: number; ataques: number }
   { nome: "Inimigo", golpes: 2, acerta: 3, ataques: 1 },
   { nome: "Elite", golpes: 3, acerta: 3, ataques: 2 },
   { nome: "Chefe", golpes: 6, acerta: 2, ataques: 2 },
+];
+
+// Gangues do Mundo Devastado (pág. 80).
+const MODELOS_MD: typeof MODELOS = [
+  { nome: "Pivete", golpes: 1, acerta: 3, ataques: 1 },
+  { nome: "Meliante", golpes: 2, acerta: 3, ataques: 1 },
+  { nome: "Matador", golpes: 3, acerta: 3, ataques: 1 },
+  { nome: "Chefão", golpes: 5, acerta: 3, ataques: 1 },
 ];
 
 function PedirTeste({ pedido, jogadores, mostrarErro }: { pedido: Pedido | null; jogadores: FichaSalva[]; mostrarErro: Props["mostrarErro"] }) {
@@ -60,7 +69,7 @@ function PedirTeste({ pedido, jogadores, mostrarErro }: { pedido: Pedido | null;
   );
 }
 
-function Inimigos({ jogador, jogadores, mostrarErro }: Pick<Props, "jogador" | "mostrarErro"> & { jogadores: FichaSalva[] }) {
+function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jogador" | "cenario" | "mostrarErro"> & { jogadores: FichaSalva[] }) {
   const [lista, setLista] = useState<Inimigo[]>(lerInimigos);
   const [secreta, setSecreta] = useState(false);
   const [ataque, setAtaque] = useState<{ id: string; dados: number[]; golpes: number } | null>(null);
@@ -96,10 +105,10 @@ function Inimigos({ jogador, jogadores, mostrarErro }: Pick<Props, "jogador" | "
       secreta,
     );
   }
-  function acertar(alvo: FichaSalva) {
+  /** Entrega os Golpes a um herói; com vários ataques dá para repartir um a um. */
+  function acertar(alvo: FichaSalva, golpes: number) {
     if (!ataque) return;
-    const golpes = ataque.golpes;
-    setAtaque(null);
+    setAtaque(ataque.golpes > golpes ? { ...ataque, golpes: ataque.golpes - golpes } : null);
     salvarFichaDe(alvo.chave, { golpesRecebidos: alvo.ficha.golpesRecebidos + golpes }).catch(mostrarErro);
   }
 
@@ -107,7 +116,7 @@ function Inimigos({ jogador, jogadores, mostrarErro }: Pick<Props, "jogador" | "
     <section className="mestre-bloco">
       <h3>👹 Inimigos <small>(só você vê esta lista)</small></h3>
       <div className="mestre-linha">
-        {MODELOS.map((m) => (
+        {(cenario ? MODELOS_MD : MODELOS).map((m) => (
           <button key={m.nome} className="ficha-btn"
             onClick={() => {
               const n = lista.filter((i) => i.nome.startsWith(m.nome)).length + 1;
@@ -143,7 +152,12 @@ function Inimigos({ jogador, jogadores, mostrarErro }: Pick<Props, "jogador" | "
             <div className="mestre-linha">
               🎲 {ataque.dados.join(", ")} — {ataque.golpes > 0 ? <b>{ataque.golpes} Golpe{ataque.golpes > 1 ? "s" : ""}! Em quem?</b> : "errou"}
               {ataque.golpes > 0 && jogadores.map((j) => (
-                <button key={j.chave} className="ficha-btn perigo" onClick={() => acertar(j)}>{j.ficha.nome}</button>
+                <Fragment key={j.chave}>
+                  <button className="ficha-btn perigo" onClick={() => acertar(j, ataque.golpes)}>{j.ficha.nome}</button>
+                  {ataque.golpes > 1 && (
+                    <button className="ficha-btn" aria-label={`Só 1 Golpe em ${j.ficha.nome}`} onClick={() => acertar(j, 1)}>só 1</button>
+                  )}
+                </Fragment>
               ))}
             </div>
           )}
@@ -153,7 +167,7 @@ function Inimigos({ jogador, jogadores, mostrarErro }: Pick<Props, "jogador" | "
   );
 }
 
-export default function MestreView({ jogador, emCombate, rodada, cenario, pedido, aplicarATodos, mostrarErro }: Props) {
+export default function MestreView({ jogador, emCombate, rodada, cenario, pedido, aplicarATodos, mostrarErro, logar }: Props) {
   const [fichas, setFichas] = useState<FichaSalva[]>([]);
   const [municao, setMunicao] = useState(0);
   const [confirmar, setConfirmar] = useState(false);
@@ -194,7 +208,7 @@ export default function MestreView({ jogador, emCombate, rodada, cenario, pedido
       </section>
 
       <PedirTeste pedido={pedido} jogadores={jogadores} mostrarErro={mostrarErro} />
-      <Inimigos jogador={jogador} jogadores={jogadores} mostrarErro={mostrarErro} />
+      <Inimigos jogador={jogador} jogadores={jogadores} cenario={cenario} mostrarErro={mostrarErro} />
 
       <section className="mestre-bloco">
         <h3>⏳ Passar o tempo (para todos)</h3>
@@ -225,8 +239,8 @@ export default function MestreView({ jogador, emCombate, rodada, cenario, pedido
         </small>
       </section>
 
-      {cenario && <DesafioDados />}
-      {cenario && <DadosVilania />}
+      {cenario && <DesafioDados logar={logar} />}
+      {cenario && <DadosVilania logar={logar} />}
 
       <MesaView />
 

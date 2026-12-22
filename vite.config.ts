@@ -5,8 +5,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   build: {
-    // background.html: histórico e notificações com o painel fechado.
-    rolldownOptions: { input: ["index.html", "background.html"] },
+    // background.html: histórico e avisos com o painel fechado. dados.html: dados 3D na mesa.
+    rolldownOptions: { input: ["index.html", "background.html", "dados.html"] },
   },
   server: {
     // O Owlbear Rodeo (https) precisa buscar o manifest.json do dev server.

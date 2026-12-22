@@ -1,0 +1,43 @@
+.mesa-dados {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+}
+.mesa-dados canvas {
+  display: block;
+}
+.mesa-dados .etiqueta {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 340px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  border: 2px solid #71717a;
+  background: rgba(24, 24, 27, 0.92);
+  color: #fafafa;
+  font-family: system-ui, sans-serif;
+  text-align: center;
+}
+.mesa-dados .etiqueta small,
+.mesa-dados .etiqueta b {
+  display: block;
+}
+.mesa-dados .etiqueta small {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.mesa-dados .etiqueta b {
+  font-size: 18px;
+}
+.mesa-dados .desfecho-sucesso {
+  border-color: #22c55e;
+}
+.mesa-dados .desfecho-falha {
+  border-color: #ef4444;
+}
+.mesa-dados .desfecho-critico {
+  border-color: #f59e0b;
+}

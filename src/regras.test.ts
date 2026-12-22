@@ -69,3 +69,8 @@ describe("ficha", () => {
     expect(recuperarPendente(naSala, p)).toEqual({ nome: "Eve" });
   });
 });
+
+it("Talento Psíquico falha também com 2", () => {
+  expect(avaliarConjuracao([2, 6], [3], false).desfecho).toBe("sucesso");
+  expect(avaliarConjuracao([2, 6], [3], false, 2)).toMatchObject({ desfecho: "falha-1", golpesRefluxo: 1 });
+});

@@ -94,3 +94,19 @@ it("passar o tempo muda todas as fichas e preserva o resto", async () => {
   expect(fichas.sort()).toEqual([["Bia", FICHA_PADRAO.karma + 1], ["Eve", FICHA_PADRAO.karma + 1]]);
   expect(sala.md.outraExtensao).toBe(1);
 });
+
+it("com a sala cheia, a ficha abre e a edição continua pendente", async () => {
+  await obr.salvarFicha({ nome: "Eve" }, { ...FICHA_PADRAO, nome: "Eve" });
+  const armas = "espada ".repeat(40);
+  obr.guardarPendente({ ...FICHA_PADRAO, nome: "Eve", armas }, { patch: { armas }, base: { armas: "" } });
+  sala.md.outraExtensao = "x".repeat(15_850);
+  expect(await obr.obterFicha()).toMatchObject({ nome: "Eve", armas });
+  expect(obr.lerPendente()?.patch).toEqual({ armas });
+});
+
+it("restos de uma ficha removida não valem para a nova", async () => {
+  const dono = obr.chaveFicha().split("ficha:")[1];
+  sala.md[`com.ezd6.toolkit/v:${dono}:vidaAtual`] = [1, "abcde"];
+  await obr.salvarFicha({ nome: "Nova", vidaAtual: 5 }, { ...FICHA_PADRAO, nome: "Nova", vidaAtual: 5 });
+  expect((await obr.obterFicha()).vidaAtual).toBe(5);
+});

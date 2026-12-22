@@ -5,11 +5,14 @@ export interface Linha {
   karma: number;
   /** Rolar >= este valor evita o Golpe; 0 = sem chance (sem armadura). */
   limiar: number;
+  /** Com Estorvo vale o menor dado. */
+  estorvo?: boolean;
   /** Evitado sem depender do dado (barreira, truque…). */
   evitado?: string;
 }
 
-export const naturalDe = (l: Linha): number => Math.max(0, ...l.dados);
+export const naturalDe = (l: Linha): number =>
+  l.dados.length === 0 ? 0 : l.estorvo ? Math.min(...l.dados) : Math.max(...l.dados);
 export const valorDe = (l: Linha): number => Math.min(6, naturalDe(l) + l.karma);
 
 export function salvou(l: Linha): boolean {

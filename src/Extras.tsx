@@ -2,11 +2,12 @@ import { useState } from "react";
 import { duelo, rolarUmDado } from "./ezd6";
 import type { Ficha } from "./ficha";
 import type { EntradaInfo } from "./obr";
+import { useRolando } from "./useRolando";
 
 interface Props {
   ficha: Ficha;
   atualizar: (patch: Partial<Ficha> | ((f: Ficha) => Partial<Ficha>)) => void;
-  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id?: string) => void;
+  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "contra" | "desfecho">, id?: string) => void;
 }
 
 const rolar = (n: number) => Array.from({ length: n }, () => rolarUmDado());
@@ -17,6 +18,7 @@ export function Duelo({ ficha, atualizar, logar }: Props) {
   const [deles, setDeles] = useState(1);
   const [r, setR] = useState<{ id: string; a: number[]; b: number[]; karma: number } | null>(null);
 
+  const [rolando, animar] = useRolando();
   const total = (x: { a: number[]; karma: number }) => Math.min(6, Math.max(...x.a) + x.karma);
   function mostrar(novo: { id: string; a: number[]; b: number[]; karma: number }) {
     const fim = duelo(total(novo), Math.max(...novo.b));
@@ -25,6 +27,7 @@ export function Duelo({ ficha, atualizar, logar }: Props) {
       {
         icone: "🤼",
         dados: novo.a,
+        contra: novo.b,
         desfecho: fim === "venceu" ? "sucesso" : fim === "perdeu" ? "falha" : "neutro",
         texto: `Duelo ${total(novo)} × ${Math.max(...novo.b)}: ${fim === "venceu" ? "venceu!" : fim === "perdeu" ? "perdeu" : "empate, a disputa continua"}`,
       },
@@ -48,16 +51,35 @@ export function Duelo({ ficha, atualizar, logar }: Props) {
           <button key={n} className={deles === n ? "ativo" : ""} onClick={() => setDeles(n)}>{n}</button>
         ))}
       </div>
-      <button className="ficha-btn" onClick={() => mostrar({ id: crypto.randomUUID(), a: rolar(meus), b: rolar(deles), karma: 0 })}>
+      <button className="ficha-btn" onClick={() => {
+          const id = crypto.randomUUID();
+          animar(id);
+          mostrar({ id, a: rolar(meus), b: rolar(deles), karma: 0 });
+        }}>
         🎲 Duelar
       </button>
-      {r && (
+      {r && rolando && <p>Rolando…</p>}
+      {r && !rolando && (
         <p>
           Você <b>{total(r)}</b> × <b>{Math.max(...r.b)}</b> oponente —{" "}
           {{ venceu: "✅ você venceu!", perdeu: "❌ você perdeu", empate: "🤝 empate" }[duelo(total(r), Math.max(...r.b))]}
         </p>
       )}
-      {r && custo !== null && custo <= ficha.karma && (
+      {r && !rolando && total(r) <= Math.max(...r.b) && r.karma === 0 && ficha.dadosHeroicos > 0 && (
+        <button
+          className="ficha-btn"
+          onClick={() => {
+            const a = r.a.slice();
+            a[a.indexOf(Math.min(...a))] = rolarUmDado();
+            atualizar((f) => ({ dadosHeroicos: f.dadosHeroicos - 1 }));
+            animar(r.id);
+            mostrar({ ...r, a });
+          }}
+        >
+          ✨ Dado Heroico: rolar de novo
+        </button>
+      )}
+      {r && !rolando && custo !== null && custo <= ficha.karma && (
         <button
           className="ficha-btn"
           onClick={() => {
@@ -75,6 +97,7 @@ export function Duelo({ ficha, atualizar, logar }: Props) {
 /** Granada (MD, pág. 52): quantos alvos, quem é atingido (4+, 2 Golpes) e o estilhaço. */
 export function Granada({ ficha, atualizar, logar }: Props) {
   const [r, setR] = useState<{ id: string; max: number; alvos: { d: number; k: number }[]; estilhaco: number } | null>(null);
+  const [rolando, animar] = useRolando();
   const acerta = (x: { d: number; k: number }) => x.d !== 1 && x.d + x.k >= 4;
 
   function mostrar(novo: NonNullable<typeof r>) {
@@ -84,6 +107,7 @@ export function Granada({ ficha, atualizar, logar }: Props) {
       {
         icone: "💣",
         dados: novo.alvos.map((x) => x.d),
+        contra: [novo.estilhaco],
         desfecho: n > 0 ? "sucesso" : "falha",
         texto: `Granada: ${n} de ${novo.alvos.length} atingidos (2 Golpes cada)${novo.estilhaco === 1 ? ". Estilhaço!" : ""}`,
       },
@@ -92,7 +116,9 @@ export function Granada({ ficha, atualizar, logar }: Props) {
   }
   function lancar(dados: number) {
     const n = rolar(dados).reduce((a, b) => a + b, 0);
-    mostrar({ id: crypto.randomUUID(), max: dados * 6, alvos: rolar(n).map((d) => ({ d, k: 0 })), estilhaco: rolarUmDado() });
+    const id = crypto.randomUUID();
+    animar(id);
+    mostrar({ id, max: dados * 6, alvos: rolar(n).map((d) => ({ d, k: 0 })), estilhaco: rolarUmDado() });
   }
   function gastar(custo: number, novo: NonNullable<typeof r>) {
     if (custo > ficha.karma) return;
@@ -108,7 +134,8 @@ export function Granada({ ficha, atualizar, logar }: Props) {
         <button className="ficha-btn" onClick={() => lancar(1)}>Lançar (1D6 alvos)</button>
         <button className="ficha-btn" onClick={() => lancar(2)}>Em aglomeração (2D6)</button>
       </div>
-      {r && (
+      {r && rolando && <p>Rolando…</p>}
+      {r && !rolando && (
         <>
           <div className="extra-linha">
             {r.alvos.map((x, i) => {

@@ -31,7 +31,7 @@ export function Dado({
   const mostrado = rolando ? face : valor;
   return (
     <div
-      className={`dado ${escolhido ? "escolhido" : "descartado"} ${grande ? "grande" : ""} ${
+      className={`dado ${rolando ? "" : escolhido ? "escolhido" : "descartado"} ${grande ? "grande" : ""} ${
         rolando ? "rolando" : ""
       }`}
     >

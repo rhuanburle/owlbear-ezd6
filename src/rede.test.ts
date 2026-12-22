@@ -94,3 +94,34 @@ it("mudar de volta o que o outro acabou de mudar é respeitado", async () => {
   expect((await jogador.obterTodasFichas())[0].ficha.karma).toBe(3);
   expect((await mestre.obterTodasFichas())[0].ficha.karma).toBe(3);
 }, 15_000);
+
+it("habilidade do jogador e 'nova cena' do mestre ao mesmo tempo: as duas valem", async () => {
+  const rede = criarRede();
+  const jogador = await rede.entrar();
+  const eve = { ...FICHA_PADRAO, nome: "Eve", usos: "c:cuspe", atordoado: true };
+  await jogador.salvarFicha(eve, eve);
+  await espera(300);
+  const mestre = await rede.entrar();
+  await Promise.all([
+    jogador.salvarFicha({ usos: "c:cuspe,s:talisma", armas: "arco" }, eve),
+    mestre.alterarTodasFichas((f) => ({ usos: f.usos.replace("c:cuspe", ""), atordoado: false })),
+  ]);
+  await espera(4000);
+  for (const quem of [jogador, mestre]) {
+    expect((await quem.obterTodasFichas())[0].ficha).toMatchObject({ usos: "s:talisma", armas: "arco", atordoado: false });
+  }
+}, 15_000);
+
+it("dois aparelhos não brigam por um valor desfeito de propósito", async () => {
+  const rede = criarRede();
+  const a = await rede.entrar();
+  await a.definirCombate(false);
+  await espera(300);
+  const b = await rede.entrar();
+  await a.definirCombate(true);
+  await espera(1000);
+  await b.definirCombate(false);
+  await espera(2500);
+  expect(await a.obterCombate()).toBe(false);
+  expect(await b.obterCombate()).toBe(false);
+}, 15_000);

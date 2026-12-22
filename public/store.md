@@ -24,6 +24,11 @@ Uma tela para quase tudo: o jogador toca na ação e os **Trunfos** da personage
 exato para ter sucesso ou crítico, ou usa o **Dado Heroico**. As rolagens aparecem no
 **histórico compartilhado**.
 
+## Dados 3D na mesa
+
+Toda jogada rola sobre o mapa, na cor de quem jogou, e todos na sala veem o mesmo resultado,
+mesmo com o painel fechado. O mestre pode rolar em segredo.
+
 ## Fui atingido!
 
 Rola as salvaguardas, oferece Karma, Dado Heroico, escudo e habilidades, e desconta a Vida.

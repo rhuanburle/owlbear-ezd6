@@ -31,6 +31,8 @@ não precisam instalar nem colar a URL.
 - 🎲 **Tela Jogar**: toque na ação e os Trunfos da personagem e os Estorvos das condições
   entram sozinhos. Depois do dado, um toque gasta o Karma exato para ter sucesso ou
   crítico, ou usa o Dado Heroico.
+- 🎲 **Dados 3D na mesa**: toda jogada rola sobre o mapa, na cor de quem jogou, e **todos na sala
+  veem**, mesmo com o painel fechado (menos as secretas do mestre). Cada um pode desligar.
 - 💥 **Fui atingido!**: rola as salvaguardas, oferece Karma, Dado Heroico, escudo e
   habilidades, e já desconta a Vida.
 - ⭐ **Habilidades** com controle de uso por rodada, cena, dia e sessão.

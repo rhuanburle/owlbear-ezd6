@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { ACOES, INCLINACOES, inclinacaoPorId, lista, opcoesDe, trilhaPorId } from "./catalogo";
+import { ACOES, INCLINACOES, inclinacaoPorId, inclinacaoRepetida, lista, opcoesDe, trilhaPorId } from "./catalogo";
+import type { Rodada } from "./ezd6";
 import { aoMudarFichas, chaveFicha, dentroDoOwlbear, obterTodasFichas } from "./obr";
 import type { FichaSalva } from "./obr";
 import { NIVEIS_RIQUEZA, PADROES_VIDA, textoArmadura } from "./ficha";
 import type { Ficha } from "./ficha";
+import { disponivel, marcarUso } from "./sessao";
 import "./FichaView.css";
 
 interface Props {
@@ -11,6 +13,8 @@ interface Props {
   atualizar: (patch: Partial<Ficha> | ((f: Ficha) => Partial<Ficha>)) => void;
   /** Cenário "Mundo Devastado" ligado: mostra os trackers extras (miasma, poder, contaminação…). */
   cenario?: boolean;
+  emCombate: boolean;
+  rodada: Rodada;
   /** Assume outra ficha desta sala (null = nova em branco). */
   trocarFicha: (chave: string | null) => void;
   /** Abre a criação guiada. */
@@ -84,11 +88,18 @@ function TrocarFicha({ semNome, trocar }: { semNome: boolean; trocar: Props["tro
 }
 
 /** Vantagens compradas com XP (Mundo Devastado, pág. 109). */
-function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
+function LojaXP({ ficha, atualizar, emCombate, rodada }: Pick<Props, "ficha" | "atualizar" | "emCombate" | "rodada">) {
   const trilha = trilhaPorId(ficha.trilhaId);
   const tem = lista(ficha.inclIds);
   const comprar = (custo: number, ganho: (f: Ficha) => Partial<Ficha>) =>
     atualizar((f) => (f.xp < custo ? {} : { xp: f.xp - custo, ...ganho(f) }));
+  // Vida de Trilha; a Máquina de Combate soma por fora dos 2 Golpes que o XP compra.
+  const vidaBase = trilha
+    ? trilha.vida + opcoesDe(ficha).reduce((s, o) => s + (o.fx?.vida ?? 0), 0)
+    : Infinity;
+  const TROCA = { id: "troca-poder", escopo: "rodada" as const };
+  const podeTrocar = disponivel(ficha, TROCA, emCombate, rodada);
+  const talentos = INCLINACOES.talento.filter((i) => tem.includes(i.id)).length;
   const outroTraquejo = trilha?.traquejos?.find((x) => !lista(ficha.traquejo).includes(x.id));
   return (
     <details className="bloco">
@@ -101,7 +112,7 @@ function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
         onClick={() => comprar(2, (f) => ({ dadosPoderMax: f.dadosPoderMax + 1, dadosPoder: f.dadosPoder + 1 }))}>
         🔋 +1 Dado de Poder (2 XP, até 6)
       </button>
-      <button className="ficha-btn" disabled={ficha.xp < 4}
+      <button className="ficha-btn" disabled={ficha.xp < 4 || ficha.vidaMax >= vidaBase + 2}
         onClick={() => comprar(4, (f) => ({ vidaMax: f.vidaMax + 1, vidaAtual: f.vidaAtual + 1 }))}>
         ❤️ +1 Golpe de Vida (4 XP, até 2 vezes)
       </button>
@@ -109,6 +120,8 @@ function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
         <button className="ficha-btn" disabled={ficha.xp < 4}
           onClick={() => comprar(4, (f) => ({
             traquejo: [...lista(f.traquejo), outroTraquejo.id].join(","),
+            vidaMax: f.vidaMax + (outroTraquejo.fx?.vida ?? 0),
+            vidaAtual: f.vidaAtual + (outroTraquejo.fx?.vida ?? 0),
             trunfosHabilidades: `${f.trunfosHabilidades}\n${outroTraquejo.nome}`.trim(),
           }))}>
           ⭐ {outroTraquejo.nome} (4 XP)
@@ -123,23 +136,24 @@ function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
               inclIds: [...lista(f.inclIds), nova.id].join(","),
               inclinacoes: `${f.inclinacoes}\n${nova.nome}`.trim(),
               suprimentosMax: f.suprimentosMax + (nova.fx?.suprimentosMax ?? 0),
-              armadura: Math.max(2, f.armadura - (nova.fx?.armadura ?? 0)),
+              armadura: f.armadura === 0 ? 0 : Math.max(2, f.armadura - (nova.fx?.armadura ?? 0)),
               karmaSessao: Math.max(f.karmaSessao, nova.fx?.karmaSessao ?? 0),
             }));
           }}>
           <option value="">Comprar inclinação (3 XP)…</option>
-          {trilha.listas.flatMap((l) => INCLINACOES[l.lista]).filter((i) => !tem.includes(i.id)).map((i) => (
+          {trilha.listas.flatMap((l) => INCLINACOES[l.lista]).filter((i) => !tem.includes(i.id) && !inclinacaoRepetida(ficha.trilhaId, i)).map((i) => (
             <option key={i.id} value={i.id}>{i.nome}: {i.desc}</option>
           ))}
         </select>
       )}
+      <small>Pelo menos metade das inclinações deve ser de Talentos (você tem {talentos} de {tem.length}).</small>
       <div className="mestre-linha">
-        <button className="ficha-btn" disabled={ficha.dadosPoder < 1}
-          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 1, karma: f.karma + 2 }))}>
+        <button className="ficha-btn" disabled={ficha.dadosPoder < 1 || !podeTrocar}
+          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 1, karma: f.karma + 2, usos: marcarUso(f, TROCA, emCombate, rodada) }))}>
           🔋 → +2 Karma
         </button>
-        <button className="ficha-btn" disabled={ficha.dadosPoder < 2}
-          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 2, dadosHeroicos: f.dadosHeroicos + 1 }))}>
+        <button className="ficha-btn" disabled={ficha.dadosPoder < 2 || !podeTrocar || ficha.dadosHeroicos >= Math.max(1, ficha.heroicosSessao)}
+          onClick={() => atualizar((f) => ({ dadosPoder: f.dadosPoder - 2, dadosHeroicos: f.dadosHeroicos + 1, usos: marcarUso(f, TROCA, emCombate, rodada) }))}>
           🔋🔋 → +1 Dado Heroico
         </button>
       </div>
@@ -147,7 +161,7 @@ function LojaXP({ ficha, atualizar }: Pick<Props, "ficha" | "atualizar">) {
   );
 }
 
-export default function FichaView({ ficha, atualizar, cenario = false, trocarFicha, recriar }: Props) {
+export default function FichaView({ ficha, atualizar, cenario = false, emCombate, rodada, trocarFicha, recriar }: Props) {
   const treinadas = lista(ficha.trunfosExtras);
   const conhecidas = opcoesDe(ficha);
 
@@ -348,7 +362,7 @@ export default function FichaView({ ficha, atualizar, cenario = false, trocarFic
             {ficha.contagio !== "nenhum" && (
               <div className="mec-mini nota">
                 {ficha.contagio === "debilitado"
-                  ? "Debilitado: Estorvo em todos os testes até se curar (refeição + descanso)."
+                  ? "Debilitado: Estorvo em tudo. Depois de comer e dormir, passe numa salvaguarda evasiva para se curar."
                   : "Doente: Estorvo em tudo e perde 1 Golpe/dia; só cura com fármacos."}
               </div>
             )}
@@ -381,10 +395,10 @@ export default function FichaView({ ficha, atualizar, cenario = false, trocarFic
                 }}
               />
             </label>
-            <div className="mec-mini nota">−1/dia · tiroteio −1 (rifle/SMG −2)</div>
+            <div className="mec-mini nota">−1/dia · tiroteio −1 (rifle de assalto ou SMG −2)</div>
           </div>
 
-          <LojaXP ficha={ficha} atualizar={atualizar} />
+          <LojaXP ficha={ficha} atualizar={atualizar} emCombate={emCombate} rodada={rodada} />
         </section>
       )}
 

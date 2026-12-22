@@ -43,9 +43,9 @@ export function resumir(e: LogEntry): Resumo {
           ? ` · ${golpesDeCritico(e.criticos, e.rolagem.criticoEm)} Golpes`
           : "";
       return {
-        icone: acao?.icone ?? "🎲",
+        icone: e.titulo ? "⭐" : (acao?.icone ?? "🎲"),
         dados: e.rolagem.dados.map((valor, i) => ({ valor, vale: i === e.rolagem.indiceEscolhido })),
-        extra: `${e.karma > 0 ? `+${e.karma} Karma · ` : ""}${acao && acao.id !== "outro" ? `${acao.nome} ` : "alvo "}${e.rolagem.alvo}+`,
+        extra: `${e.karma > 0 ? `+${e.karma} Karma · ` : ""}${e.titulo ? `${e.titulo} ` : acao && acao.id !== "outro" ? `${acao.nome} ` : "alvo "}${e.rolagem.alvo}+`,
         texto: textoDesfecho(a.desfecho, e.rolagem.umNatural, e.combate) + golpes,
         desfecho: a.desfecho,
       };

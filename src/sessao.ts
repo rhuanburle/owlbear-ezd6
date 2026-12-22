@@ -45,10 +45,14 @@ export function novaSessao(f: Ficha, cenario: boolean): Partial<Ficha> {
   };
 }
 
+/** Marca em `usos`: já comeu ontem e hoje não precisa. */
+const SACIADO = "m:saciado";
+
 /**
  * Fim do dia. Básico: refeição e descanso curam 1 Golpe (pág. 12). No Mundo
  * Devastado também come (e gasta munição), sofre fome após 3 dias, a doença
  * impede a cura e tira 1 Golpe, e volta 1 Dado de Poder (págs. 45, 104 e 110).
+ * O Clone cura 1 Golpe por hora (pág. 16), então acorda inteiro.
  */
 export function fimDoDia(f: Ficha, cenario: boolean, municao = 0): Partial<Ficha> {
   const usos = semUsos(f, "d:", "c:", "r");
@@ -56,14 +60,18 @@ export function fimDoDia(f: Ficha, cenario: boolean, municao = 0): Partial<Ficha
   if (!cenario) return { usos, vidaAtual: curar(1) };
 
   const deGraca = lista(f.traquejo).includes("estomago");
-  const comeu = deGraca || f.suprimentos > 0;
-  const suprimentos = Math.max(0, f.suprimentos - (deGraca ? 0 : 1) - municao);
+  // Metabolismo Lento: uma refeição vale por dois dias (MD pág. 34).
+  const saciado = lista(f.usos).includes(SACIADO);
+  const comeu = deGraca || saciado || f.suprimentos > 0;
+  const suprimentos = Math.max(0, f.suprimentos - (deGraca || saciado ? 0 : 1) - municao);
   const diasSemComida = comeu ? 0 : f.diasSemComida + 1;
   let vidaAtual = f.vidaAtual;
   if (f.contagio === "doente" || diasSemComida > 3) vidaAtual = Math.max(0, f.vidaAtual - 1);
-  else if (comeu) vidaAtual = curar(temOpcao(f, "verme") ? f.vidaMax : temOpcao(f, "pele") ? 2 : 1);
+  else if (comeu) vidaAtual = curar(temOpcao(f, "verme") || f.trilhaId === "clone" ? f.vidaMax : temOpcao(f, "pele") ? 2 : 1);
+  const usosHoje = lista(usos).filter((u) => u !== SACIADO);
+  if (temOpcao(f, "metabolismo") && comeu && !deGraca && !saciado) usosHoje.push(SACIADO);
   return {
-    usos,
+    usos: usosHoje.join(","),
     vidaAtual,
     suprimentos,
     diasSemComida,

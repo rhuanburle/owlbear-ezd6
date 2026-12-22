@@ -42,8 +42,8 @@ export interface Habilidade {
   desc: string;
   escopo: Escopo;
   /** O que o botão faz além de marcar o uso. */
-  efeito?: "sofrer" | "barreira" | "karma2" | "escudo" | "rolar";
-  /** Alvo do d6 quando `efeito` é "rolar". */
+  efeito?: "sofrer" | "barreira" | "karma2" | "rolar" | "karmaContra" | "escudo";
+  /** Alvo do d6 quando `efeito` é "rolar"; sem ele, vale a dificuldade da mesa. */
   alvo?: number;
 }
 
@@ -63,6 +63,8 @@ interface Fx {
   /** Melhora a salvaguarda de armadura em N passos. */
   armadura?: number;
   suprimentosMax?: number;
+  /** No lugar da armadura, evita o Golpe com N+. */
+  precognicao?: number;
 }
 
 export interface Opcao {
@@ -74,6 +76,8 @@ export interface Opcao {
   fx?: Fx;
   /** O Trunfo não soma com o que a Trilha já dá para a mesma ação. */
   naoAcumula?: boolean;
+  /** Trilhas que não podem escolher esta inclinação. */
+  proibidaPara?: string[];
 }
 
 export type ListaIncl = "basico" | "talento" | "fisica" | "mental" | "dna" | "bio";
@@ -104,24 +108,27 @@ export const TRILHAS: Trilha[] = [
     habilidades: [{ id: "enfurecer", nome: "Enfurecer", desc: "Perca 1 Golpe para causar +1 Golpe em quem você acertou.", escopo: "livre", efeito: "sofrer" }] },
   { id: "conjurador", nome: "Conjurador(a)", desc: "Lança feitiços do Círculo que escolher.", vida: 3, armadura: 6, milagrosa: 6, listas: BASICO, qtd: 0, circulo: true,
     trunfos: [t("saber", "magia")],
-    habilidades: [{ id: "barreira", nome: "Barreira Mística", desc: "Ação: absorve o próximo Golpe.", escopo: "livre", efeito: "barreira" }] },
+    habilidades: [{ id: "barreira", nome: "Barreira Mística", desc: "Ação: absorve o próximo Golpe.", escopo: "livre", efeito: "barreira" },
+      { id: "cajado", nome: "Cajado ou varinha", desc: "Projétil místico à distância: 1 dado contra a dificuldade, 1 Golpe, sem crítico.", escopo: "livre", efeito: "rolar" }] },
   { id: "desbravador", nome: "Desbravador(a)", desc: "Especialista em masmorras. Ganha 1 inclinação a mais.", vida: 3, armadura: 5, milagrosa: 6, listas: BASICO, qtd: 1,
     trunfos: [...LUTA, t("natureza", "subterrâneo")] },
   { id: "escaldo", nome: "Escaldo", desc: "Contador de histórias que usa pergaminhos e mexe com a sorte.", vida: 3, armadura: 5, milagrosa: 5, listas: BASICO, qtd: 0, escolheAcao: true,
-    trunfos: [t("saber"), t("oficio", "arte")] },
+    trunfos: [t("saber"), t("oficio", "arte")],
+    habilidades: [{ id: "fios", nome: "Fios do Destino", desc: "Com você por perto, o grupo pode gastar Karma contra o mestre: cada ponto baixa 1 em um dado dele.", escopo: "livre", efeito: "karmaContra" }] },
   { id: "frade", nome: "Frade / Freira", desc: "Devoto que cura aliados.", vida: 3, armadura: 5, milagrosa: 5, listas: BASICO, qtd: 0,
     trunfos: [t("saber", "religião"), t("resistir", "poder profano")],
     habilidades: [
       { id: "cura-empatica", nome: "Cura Empática", desc: "Ação livre: você perde 1 Golpe e um aliado perto recupera 1.", escopo: "livre", efeito: "sofrer" },
-      { id: "luz-sagrada", nome: "Luz Sagrada", desc: "Ação: cura aliados (4+ por dado) ou fere inimigos por perto.", escopo: "dia" },
+      { id: "luz-sagrada", nome: "Luz Sagrada", desc: "Ação: 1 dado por aliado perto, cada 4+ cura 1 Golpe; ou 1 Golpe em cada inimigo perto (2 em mortos-vivos e demônios). Aceita Karma.", escopo: "dia" },
     ] },
   { id: "gatuno", nome: "Gatuno(a)", desc: "Ágil: 2 dados nas salvaguardas e esquiva de golpes.", vida: 3, armadura: 6, milagrosa: 6, listas: BASICO, qtd: 0,
-    trunfos: [t("agil")], fx: { armadura2: true, milagrosa2: true, truques: true } },
+    trunfos: [t("agil")], fx: { armadura2: true, milagrosa2: true, truques: true },
+    habilidades: [{ id: "emboscada", nome: "Emboscada", desc: "Alvo surpreso ou lutando com um aliado: role o ataque 2 vezes; cada acerto é 1 Golpe e pode ser crítico.", escopo: "livre" }] },
   { id: "guardiao", nome: "Guardião(ã)", desc: "Arqueiro e rastreador das terras selvagens.", vida: 3, armadura: 5, milagrosa: 6, listas: BASICO, qtd: 0,
     trunfos: [t("disparo"), t("natureza")] },
   { id: "guerreiro", nome: "Guerreiro(a)", desc: "Linha de frente: escudo, duas armas ou arma de duas mãos.", vida: 3, armadura: 4, milagrosa: 6, listas: BASICO, qtd: 0,
     trunfos: [t("corpo"), t("forca")],
-    habilidades: [{ id: "sacrificio-escudo", nome: "Sacrificar o escudo", desc: "Bloqueia todo o dano do ataque a você ou a um aliado perto; o escudo quebra.", escopo: "cena", efeito: "escudo" }] },
+    habilidades: [{ id: "sacrificio-escudo", nome: "Sacrificar o escudo por um aliado", desc: "Bloqueia todo o dano do ataque a um aliado perto; o escudo quebra. Para você, use o botão que aparece ao ser atingido.", escopo: "cena", efeito: "escudo" }] },
   { id: "feras", nome: "Mestre(a) de Feras", desc: "Fala com animais e tem um companheiro.", vida: 3, armadura: 5, milagrosa: 6, listas: BASICO, qtd: 0,
     trunfos: [...LUTA, t("natureza", "animais"), t("social", "animais")] },
 ];
@@ -189,14 +196,14 @@ export const ESPECIES: (Opcao & { inclinacoes: number })[] = [
 
 export const CIRCULOS: { id: string; nome: string; desc: string }[] = [
   { id: "botanicalista", nome: "Botanicalista", desc: "Controla plantas." },
-  { id: "destruidor", nome: "Destruidor(a)", desc: "Raios que causam 2 Golpes, com refluxo pior." },
+  { id: "destruidor", nome: "Destruidor(a)", desc: "Raios que causam 2 Golpes, com refluxo pior. Quem tirar 1 ao atacá-lo de perto sofre 1 Golpe." },
   { id: "elementalista", nome: "Elementalista", desc: "Domina fogo, água, ar ou terra." },
   { id: "faixas", nome: "Faixas Arcanas", desc: "Tentáculos de energia que agarram e movem." },
   { id: "ilusionista", nome: "Ilusionista", desc: "Cria imagens que enganam." },
-  { id: "metamorfo", nome: "Metamorfo(a)", desc: "Vira animais que já viu." },
+  { id: "metamorfo", nome: "Metamorfo(a)", desc: "Vira animais que já viu; só volta com um crítico confirmado." },
   { id: "necromante", nome: "Necromante", desc: "Fala com os mortos e os reanima." },
   { id: "sombras", nome: "Tecelão(ã) de Sombras", desc: "Escuridão que esconde e cega." },
-  { id: "vidente", nome: "Vidente", desc: "Vê o futuro e lê objetos pelo toque." },
+  { id: "vidente", nome: "Vidente", desc: "Lê objetos pelo toque e evita Golpes com 3+; o atacante de perto sofre 1." },
 ];
 
 const basico: Opcao[] = [
@@ -231,6 +238,7 @@ const basico: Opcao[] = [
   { id: "xeque", nome: "Xeque-Mate", desc: "Intercepta quem tenta passar por você." },
 ];
 
+const SEM_CARNE = ["androide", "clone"];
 const talento: Opcao[] = [
   { id: "acrobata", nome: "Acrobata", desc: "Trunfo em acrobacias arriscadas.", trunfos: [t("agil", "acrobacia")] },
   { id: "acumulador", nome: "Acumulador(a)", desc: "Carrega +3 suprimentos.", fx: { suprimentosMax: 3 } },
@@ -244,7 +252,7 @@ const talento: Opcao[] = [
   { id: "cliente", nome: "Cliente Preferencial", desc: "Mais opções de compra nos Refúgios." },
   { id: "md-combatente", nome: "Combatente", desc: "Trunfo em corpo a corpo.", trunfos: [t("corpo")], naoAcumula: true },
   { id: "md-duro", nome: "Duro(a) na Queda", desc: "No último Golpe, resiste com 4+.", fx: { duroNaQueda: true } },
-  { id: "colateral", nome: "Efeito Colateral", desc: "Ganha uma mutação física." },
+  { id: "colateral", nome: "Efeito Colateral", desc: "Ganha uma mutação física.", proibidaPara: SEM_CARNE },
   { id: "empatia", nome: "Empatia Animal", desc: "Trunfo com animais.", trunfos: [t("social", "animais"), t("natureza", "animais")] },
   { id: "escorregadio", nome: "Escorregadio(a)", desc: "Evita perigos inesperados com 4+.", habilidades: [{ id: "escorregadio", nome: "Escorregar do perigo", desc: "Evita um perigo inesperado, que não seja ataque (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
   { id: "md-felino", nome: "Felino(a)", desc: "Evita dano de queda com 4+.", habilidades: [{ id: "felino", nome: "Evitar queda", desc: "Evita o dano de queda (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
@@ -268,8 +276,8 @@ const talento: Opcao[] = [
   { id: "sorrateiro", nome: "Sorrateiro(a)", desc: "Trunfo em furtividade e cobertura melhor.", trunfos: [t("furtivo")] },
   { id: "sortudo", nome: "Sortudo(a) de uma Figa", desc: "Começa cada sessão com 6 de Karma.", fx: { karmaSessao: 6 } },
   { id: "tagarela", nome: "Tagarela", desc: "Trunfo para convencer.", trunfos: [t("social")] },
-  { id: "talento-psi", nome: "Talento Psíquico", desc: "Ganha um poder mental instável." },
-  { id: "verme", nome: "Verme-Gástrico", desc: "Recupera todos os Golpes à noite, se alimentado." },
+  { id: "talento-psi", nome: "Talento Psíquico", desc: "Ganha um poder mental que falha com 1 ou 2.", proibidaPara: SEM_CARNE },
+  { id: "verme", nome: "Verme-Gástrico", desc: "Recupera todos os Golpes à noite, se alimentado.", proibidaPara: SEM_CARNE },
 ];
 
 const fisica: Opcao[] = [
@@ -291,7 +299,7 @@ const mental: Opcao[] = [
   { id: "forca-mental", nome: "Força Mental", desc: "Arremessa inimigos e objetos." },
   { id: "pes", nome: "Percepção Extrassensorial", desc: "Sente psíquicos e protege o grupo do miasma.", trunfos: [t("resistir", "miasma")] },
   { id: "perturbacao", nome: "Perturbação Psíquica", desc: "Força um psíquico inimigo a rolar de novo." },
-  { id: "precognicao", nome: "Precognição", desc: "Evita 1 Golpe com 4+, no lugar da armadura.", habilidades: [{ id: "precognicao", nome: "Precognição", desc: "No lugar da armadura: evita 1 Golpe e o devolve (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
+  { id: "precognicao", nome: "Precognição", desc: "Evita 1 Golpe com 4+, no lugar da armadura, e o devolve.", fx: { precognicao: 4 } },
   { id: "salto-dim", nome: "Salto Dimensional", desc: "Teleporta para onde enxerga." },
   { id: "sondagem", nome: "Sondagem Mental", desc: "Lê pensamentos superficiais." },
   { id: "telepatia", nome: "Telepatia", desc: "Conversa pela mente." },
@@ -361,6 +369,8 @@ export interface Efeitos {
   duroNaQueda: boolean;
   truques: boolean;
   compartilhaKarma: boolean;
+  /** Evita o Golpe com N+ (0: não tem). */
+  precognicao: number;
 }
 
 export function efeitos(f: Ficha): Efeitos {
@@ -368,11 +378,19 @@ export function efeitos(f: Ficha): Efeitos {
   const trunfos: Efeitos["trunfos"] = [];
   for (const o of ops) {
     for (const x of o.trunfos ?? []) {
-      if (o.naoAcumula && trunfos.some((y) => y.acao === x.acao && !y.se)) continue;
+      if (o.naoAcumula) {
+        if (trunfos.some((y) => y.acao === x.acao && !y.se)) continue;
+        // Vale sempre, então substitui o da Trilha que dependia da arma (Atirador + Caçador).
+        const i = trunfos.findIndex((y) => y.acao === x.acao);
+        if (i >= 0) trunfos.splice(i, 1);
+      }
       trunfos.push({ ...x, origem: o.nome });
     }
   }
-  for (const acao of lista(f.trunfosExtras)) trunfos.push({ acao: acao as AcaoId, origem: "Treinamento" });
+  // Treinamento na mesma ação não soma com o que a personagem já tem (págs. 31–32).
+  for (const acao of lista(f.trunfosExtras)) {
+    if (!trunfos.some((y) => y.acao === acao && !y.se)) trunfos.push({ acao: acao as AcaoId, origem: "Treinamento" });
+  }
   if (f.estilo === "duas-armas") {
     trunfos.push({ acao: "corpo", origem: "Duas armas" });
     if (f.trilhaId === "ermos") trunfos.push({ acao: "disparo", origem: "Duas armas" });
@@ -389,6 +407,7 @@ export function efeitos(f: Ficha): Efeitos {
     duroNaQueda: algum("duroNaQueda"),
     truques: algum("truques"),
     compartilhaKarma: algum("compartilhaKarma"),
+    precognicao: f.circuloFeiticaria.startsWith("Vidente") ? 3 : Math.max(0, ...ops.map((o) => o.fx?.precognicao ?? 0)),
   };
 }
 
@@ -443,8 +462,9 @@ export function faltamPorLista(e: Escolhas): string[] {
   });
 }
 
-/** A Trilha já dá esse Trunfo, então a inclinação não serve para nada. */
+/** Não serve para esta Trilha: ou ela já dá esse Trunfo, ou o livro proíbe. */
 export function inclinacaoRepetida(trilhaId: string, i: Opcao): boolean {
+  if (i.proibidaPara?.includes(trilhaId)) return true;
   const tr = trilhaPorId(trilhaId);
   return !!i.naoAcumula && !!i.trunfos?.every((x) => tr?.trunfos?.some((y) => y.acao === x.acao && !y.se));
 }
@@ -463,7 +483,14 @@ export function montarFicha(e: Escolhas, cenario: boolean): Partial<Ficha> {
   const karma = maior("karmaSessao", 3);
   const heroicos = maior("heroicosSessao", 1);
   const circulo = CIRCULOS.find((c) => c.id === e.circulo);
+  const pocoes = (especie?.id === "halfling" ? 1 : 0) + (e.inclinacoes.includes("alquimista") ? 2 : 0);
+  const pergaminhos = ["conjurador", "escaldo"].includes(tr.id) ? 2 : 0;
+  const pergaminhosTotal = pergaminhos + (e.inclinacoes.includes("quintal") ? 2 : 0);
   return {
+    // Nada da personagem anterior passa para a nova.
+    queimando: false, agarrado: false, atordoado: false, barreira: false, ancorado: false,
+    contagio: "nenhum", contaminacao: 0, golpesRecebidos: 0, diasSemComida: 0,
+    xp: 0, dadosPoder: 0, dadosPoderMax: 0,
     nome: e.nome.trim(),
     trilhaId: tr.id,
     trilha: tr.nome,
@@ -477,6 +504,8 @@ export function montarFicha(e: Escolhas, cenario: boolean): Partial<Ficha> {
     circuloFeiticaria: circulo?.nome ?? "",
     aspectos: e.aspectos.map((a) => a.trim()).filter(Boolean).join("\n"),
     armas: e.armas.trim(),
+    pocoes: pocoes > 0 ? `${pocoes} poç${pocoes > 1 ? "ões" : "ão"}${especie?.id === "halfling" ? " (uma de cura)" : ""}` : "",
+    pergaminhos: pergaminhosTotal > 0 ? `${pergaminhosTotal} pergaminhos aleatórios (sorteie com o mestre)` : "",
     estilo: "",
     vidaMax: vida,
     vidaAtual: vida,

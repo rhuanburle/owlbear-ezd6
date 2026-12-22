@@ -126,3 +126,37 @@ describe("colisão", () => {
     expect(c).toMatchObject({ resultado: "perdeu", dano: 0, golpesAlvo: 0, golpesAtacante: 0, tmAlvo: null });
   });
 });
+
+describe("regras revistas", () => {
+  it("treinamento e inclinação não dão dois Trunfos na mesma ação", () => {
+    const f = criar({ trilhaId: "escaldo", inclinacoes: ["combatente"], acaoExtra: "corpo" });
+    expect(daAcao(f, "corpo")).toBe(1);
+  });
+  it("Atirador não soma com o Trunfo do Caçador", () => {
+    const f = criar({ trilhaId: "cacador", inclinacoes: ["atirador"] }, true);
+    expect(efeitos(f).trunfos.filter((t) => t.acao === "disparo")).toEqual([{ acao: "disparo", origem: "Atirador(a)" }]);
+  });
+  it("Androide e Clone não podem ter mutação, poder psíquico nem verme", () => {
+    for (const id of ["colateral", "talento-psi", "verme"]) {
+      expect(inclinacaoRepetida("androide", inclinacaoPorId(id)!)).toBe(true);
+      expect(inclinacaoRepetida("mutante", inclinacaoPorId(id)!)).toBe(false);
+    }
+  });
+  it("refazer a personagem não herda condições da anterior", () => {
+    const f = { ...FICHA_PADRAO, queimando: true, xp: 9, ...montarFicha(base, false) };
+    expect(f).toMatchObject({ queimando: false, xp: 0 });
+  });
+  it("Metabolismo Lento come um dia sim, outro não, e cura nos dois", () => {
+    let f = { ...criar({ trilhaId: "clone", inclinacoes: ["metabolismo"] }, true), vidaAtual: 1, suprimentos: 3 };
+    f = { ...f, ...fimDoDia(f, true) };
+    expect(f).toMatchObject({ suprimentos: 2, vidaAtual: f.vidaMax });
+    f = { ...f, vidaAtual: 1, ...fimDoDia({ ...f, vidaAtual: 1 }, true) };
+    expect(f).toMatchObject({ suprimentos: 2, vidaAtual: f.vidaMax });
+    f = { ...f, ...fimDoDia(f, true) };
+    expect(f.suprimentos).toBe(1);
+  });
+  it("com Estorvo a salvaguarda usa o menor dado", () => {
+    expect(salvou({ dados: [2, 6], karma: 0, limiar: 5 })).toBe(true);
+    expect(salvou({ dados: [2, 6], karma: 0, limiar: 5, estorvo: true })).toBe(false);
+  });
+});

@@ -4,8 +4,7 @@
 // - Sucesso se o maior do NP >= o maior dado de resistência.
 // - Resistência mais alta = 1 => conjuração instantânea (sucesso).
 // - Qualquer 1 no NP => falha automática, a menos que aceite o Refluxo Arcano
-//   (sacrificar 1 Golpe por cada 1). Com Refluxo, o 1 deixa de anular e vale a
-//   comparação normal (maior do NP vs resistência).
+//   (sacrificar 1 Golpe por cada 1), que força a mágica a dar certo (pág. 109).
 // - Karma NÃO pode ser usado; Dado Heroico pode (re-rola um dado, até o 1).
 
 import { rolarUmDado } from "./ezd6";
@@ -35,10 +34,12 @@ export function avaliarConjuracao(
   np: number[],
   resistencia: number[],
   refluxoAceito: boolean,
+  /** Maior valor que anula: 1, ou 2 com Talento Psíquico (MD pág. 31). */
+  anulaAte = 1,
 ): AvaliacaoConjuracao {
   const maiorNp = np.length ? Math.max(...np) : 0;
   const maiorResistencia = resistencia.length ? Math.max(...resistencia) : 0;
-  const uns = np.filter((d) => d === 1).length;
+  const uns = np.filter((d) => d <= anulaAte).length;
 
   let desfecho: DesfechoConjuracao;
   if (maiorResistencia === 1) {
@@ -58,7 +59,7 @@ export function avaliarConjuracao(
 
 // ---------- Pergaminhos (pág. 17) ----------
 // NP fixo 2D6, re-rolando qualquer 1 (pergaminhos não sofrem a falha do 1).
-function rolarNao1(): number {
+export function rolarNao1(): number {
   let d = rolarUmDado();
   for (let i = 0; i < 50 && d === 1; i++) d = rolarUmDado();
   return d;
@@ -109,7 +110,7 @@ export function textoConjuracao(a: AvaliacaoConjuracao): string {
     case "sucesso-refluxo":
       return "Sucesso via Refluxo Arcano!";
     case "falha-1":
-      return "Saiu 1 — as energias não se manifestam.";
+      return "Um dado anulou a conjuração.";
     case "falha":
       return "A conjuração falhou.";
   }

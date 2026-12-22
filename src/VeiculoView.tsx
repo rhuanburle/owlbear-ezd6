@@ -19,7 +19,7 @@ import "./VeiculoView.css";
 interface Props {
   veiculos: Veiculo[];
   setVeiculos: (lista: Veiculo[]) => void;
-  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">) => void;
+  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "contra" | "desfecho">) => void;
 }
 
 /** Colisão entre dois veículos da lista: rola tudo e já aplica os Golpes. */
@@ -45,7 +45,8 @@ function Batida({ veiculos, setVeiculos, logar }: Props) {
     setRes({ c, de: nome(va), em: nome(vb) });
     logar({
       icone: "🚗",
-      dados: [c.duelo.atacante, c.duelo.alvo],
+      dados: [c.duelo.atacante],
+      contra: [c.duelo.alvo],
       desfecho: c.resultado === "venceu" ? "sucesso" : c.resultado === "perdeu" ? "falha" : "neutro",
       texto: `Colisão! ${nome(va)} sofre ${c.golpesAtacante}, ${nome(vb)} sofre ${c.golpesAlvo}`,
     });
@@ -114,6 +115,23 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
   function trocarPorte(vid: string, porte: Porte) {
     const p = PORTES[porte];
     editar(vid, { porte, golpesMax: p.golpes, golpesAtual: p.golpes });
+  }
+  /** Rola pelo veículo: mostra aqui e, para todos, na mesa e no histórico. */
+  function rolarAcao(a: Acao, v: Veiculo) {
+    setAcao(a);
+    const quem = v.nome || "Veículo";
+    if (a.tipo === "estrutural") {
+      const ok = salvouEstrutural(a.natural, v.porte);
+      logar({ icone: "🚗", dados: [a.natural], desfecho: ok ? "sucesso" : "falha", texto: `${quem}: Salvaguarda Estrutural ${ok ? "evitou o Golpe" : "falhou"}` });
+    } else if (a.tipo === "sue") {
+      const r = resultadoSUE(a.natural);
+      logar({ icone: "🚗", dados: [a.natural], desfecho: r === "derrapa" ? "sucesso" : "falha", texto: `${quem}: ${{ explode: "explode!", colide: "capota e pega fogo", derrapa: "derrapa e para" }[r]}` });
+    } else if (a.tipo === "tm") {
+      logar({
+        icone: "🚗", dados: [a.res.natural], desfecho: a.res.sucesso ? "sucesso" : "falha",
+        texto: `${quem}: manobra ${a.dif}+ ${a.res.sucesso ? "deu certo" : `falhou, ${a.res.golpes} Golpe${a.res.golpes > 1 ? "s" : ""}`}`,
+      });
+    } else logar({ icone: "🚗", dados: a.dados, desfecho: "neutro", texto: `${quem}: ${a.total} Golpe${a.total > 1 ? "s" : ""} de colisão` });
   }
   function sofrer(vid: string, n: number) {
     const v = veiculos.find((x) => x.id === vid);
@@ -187,21 +205,21 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
             </div>
 
             <div className="veh-acoes">
-              <button onClick={() => setAcao({ vid: v.id, tipo: "estrutural", natural: rolarUmDado() })}>
+              <button onClick={() => rolarAcao({ vid: v.id, tipo: "estrutural", natural: rolarUmDado() }, v)}>
                 🛡️ Salvaguarda Estrutural
               </button>
-              <button onClick={() => setAcao({ vid: v.id, tipo: "sue", natural: rolarUmDado() })}>
+              <button onClick={() => rolarAcao({ vid: v.id, tipo: "sue", natural: rolarUmDado() }, v)}>
                 🎲 SUE (último esforço)
               </button>
               <button
                 onClick={() => {
                   const natural = rolarUmDado();
-                  setAcao({ vid: v.id, tipo: "tm", res: avaliarTM(natural, tmDif), dif: tmDif });
+                  rolarAcao({ vid: v.id, tipo: "tm", res: avaliarTM(natural, tmDif), dif: tmDif }, v);
                 }}
               >
                 🔧 Teste de Manobra
               </button>
-              <button onClick={() => setAcao({ vid: v.id, tipo: "colisao", ...rolarColisao(v.porte) })}>
+              <button onClick={() => rolarAcao({ vid: v.id, tipo: "colisao", ...rolarColisao(v.porte) }, v)}>
                 💥 Dano de Colisão
               </button>
             </div>
@@ -270,8 +288,8 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
       {veiculos.length > 1 && <Batida veiculos={veiculos} setVeiculos={setVeiculos} logar={logar} />}
 
       <p className="veh-ref">
-        <b>Atacar veículo:</b> 3+ devagar · 4+ rápido · 5+ corpo a corpo. Karma não vale em Colisão/SUE — mas
-        Dado Heroico e Dado de Poder podem (aplique manualmente re-rolando).
+        <b>Atacar veículo:</b> 3+ devagar · 4+ rápido · 5+ corpo a corpo. Karma não vale no Dano de Colisão, mas
+        Dado Heroico e Dado de Poder valem (aplique manualmente re-rolando).
       </p>
     </div>
   );

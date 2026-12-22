@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Atingido from "./Atingido";
-import { ACOES, acaoPorId, criticoDe, efeitos, estilosDe } from "./catalogo";
+import { ACOES, acaoPorId, criticoDe, efeitos, estilosDe, temOpcao } from "./catalogo";
 import type { AcaoId, Habilidade } from "./catalogo";
 import { Duelo, Granada } from "./Extras";
 import {
@@ -8,12 +8,14 @@ import {
   livreNaRodada, rerolarHeroico, rolar, rolarPoolMiasma, rolarUmDado, sucessoMiasma, textoDesfecho, valorCritico,
 } from "./ezd6";
 import type { Difficulty, Rodada } from "./ezd6";
+import { dadosNaMesaLigados, ligarDadosNaMesa } from "./dadosMesa";
 import type { Ficha } from "./ficha";
 import Historico from "./Historico";
-import { chaveFicha, definirAlvo, enviarRolagem, obterTodasFichas, salvarFichaDe } from "./obr";
+import { chaveFicha, darKarma, definirAlvo, enviarRolagem, obterTodasFichas } from "./obr";
 import type { EntradaInfo, EntradaRolagem, FichaSalva, Jogador, LogEntry, Pedido } from "./obr";
 import { Dado, Stepper } from "./Pecas";
 import { disponivel, marcarUso } from "./sessao";
+import { useRolando } from "./useRolando";
 import "./JogarView.css";
 
 interface Props {
@@ -26,7 +28,8 @@ interface Props {
   cenario: boolean;
   pedido: Pedido | null;
   log: LogEntry[];
-  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id?: string) => void;
+  logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "contra" | "desfecho">, id?: string) => void;
+  mostrarErro: (e: unknown) => void;
 }
 
 /** Um motivo de Trunfo ou Estorvo que o jogador pode ligar e desligar. */
@@ -43,7 +46,7 @@ const VOLTA = { sessao: "1×/sessão", dia: "1×/dia", cena: "1×/cena", rodada:
 /** Divide um texto livre em itens (linhas, vírgulas ou ponto e vírgula). */
 const itens = (s: string) => s.split(/[\n;,]/).map((x) => x.trim()).filter(Boolean);
 
-function DarKarma({ ficha, atualizar, logar }: Pick<Props, "ficha" | "atualizar" | "logar">) {
+function DarKarma({ ficha, atualizar, logar, mostrarErro }: Pick<Props, "ficha" | "atualizar" | "logar" | "mostrarErro">) {
   const [aliados, setAliados] = useState<FichaSalva[] | null>(null);
   if (!aliados) {
     return (
@@ -65,10 +68,10 @@ function DarKarma({ ficha, atualizar, logar }: Pick<Props, "ficha" | "atualizar"
           disabled={ficha.karma <= 0}
           onClick={() => {
             setAliados(null);
-            salvarFichaDe(a.chave, { karma: a.ficha.karma + 1 }).then(() => {
+            darKarma(a.chave, 1).then(() => {
               atualizar((f) => ({ karma: Math.max(0, f.karma - 1) }));
               logar({ icone: "🤝", dados: [], desfecho: "neutro", texto: `Deu 1 Karma para ${a.ficha.nome}` });
-            });
+            }, mostrarErro);
           }}
         >
           {a.ficha.nome}
@@ -80,7 +83,7 @@ function DarKarma({ ficha, atualizar, logar }: Pick<Props, "ficha" | "atualizar"
 }
 
 export default function JogarView({
-  ficha, atualizar, jogador, alvo: alvoSala, emCombate, rodada, cenario, pedido, log, logar,
+  ficha, atualizar, jogador, alvo: alvoSala, emCombate, rodada, cenario, pedido, log, logar, mostrarErro,
 }: Props) {
   const ehMestre = jogador.papel === "GM";
   const temFicha = !!ficha.nome.trim();
@@ -94,8 +97,10 @@ export default function JogarView({
   // (que só atualiza após o eco do broadcast). Evita duplo-débito em toques rápidos.
   const [minha, setMinha] = useState<EntradaRolagem | null>(null);
   const minhaRef = useRef(minha);
-  const [rolando, setRolando] = useState(false);
-  const animTimer = useRef<number | null>(null);
+  const [rolando, animar] = useRolando();
+  const [magico, setMagico] = useState(false); // resistindo a mágica: não aceita Karma
+  const [dados3d, setDados3d] = useState(dadosNaMesaLigados);
+  const [trunfoMiasma, setTrunfoMiasma] = useState(false);
 
   const pedidoAberto = pedido && !ehMestre && ficha.pedidoFeito !== pedido.id ? pedido : null;
   const alvo = pedidoAberto?.alvo ?? alvoSala;
@@ -103,6 +108,7 @@ export default function JogarView({
   function escolherAcao(id: AcaoId | null) {
     setAcao(id);
     setTrocados([]);
+    setMagico(false);
   }
   // O pedido do mestre já deixa a ação certa escolhida.
   const pedidoId = pedidoAberto?.id;
@@ -138,50 +144,47 @@ export default function JogarView({
   const totalTrunfos = trunfos + ligados.filter((m) => !m.estorvo).length;
   const totalEstorvos = estorvos + ligados.filter((m) => m.estorvo).length;
   const saldo = totalTrunfos - totalEstorvos;
+  const semKarma = acao === "resistir" && (magico || ligados.some((m) => /mag|psíqu/i.test(m.rotulo)));
 
   // ---------- Rolagem ----------
 
   function aplicarMinha(mut: (e: EntradaRolagem) => EntradaRolagem) {
     const atual = minhaRef.current;
     if (!atual) return;
-    const nova = mut(atual);
+    const nova = mut({ ...atual, rerolado: undefined });
     minhaRef.current = nova;
     setMinha(nova);
     enviarRolagem(nova);
   }
-  function animar() {
-    setRolando(true);
-    if (animTimer.current) clearTimeout(animTimer.current);
-    animTimer.current = window.setTimeout(() => setRolando(false), 700);
-  }
-
-  function handleRolar() {
-    animar();
-    const rolagem = rolar({ alvo, trunfos: totalTrunfos, estorvos: totalEstorvos });
+  function lancar(p: Pick<EntradaRolagem, "rolagem" | "combate"> & Partial<EntradaRolagem>) {
     const entry: EntradaRolagem = {
-      tipo: "rolagem",
-      id: crypto.randomUUID(),
-      autor: jogador.nome,
-      cor: jogador.cor,
-      rolagem: { ...rolagem, criticoEm: criticoDe(ficha, acao ?? undefined) },
-      karma: 0,
-      criticos: [],
-      // Golpes de crítico só existem em ataques; sem ação escolhida, vale o modo combate.
-      combate: emCombate && (!acao || !!acaoPorId(acao)?.ataque),
-      acao: acao ?? undefined,
-      timestamp: Date.now(),
+      tipo: "rolagem", id: crypto.randomUUID(), autor: jogador.nome, cor: jogador.cor,
+      karma: 0, criticos: [], timestamp: Date.now(), ...p,
     };
+    animar(entry.id);
     minhaRef.current = entry;
     setMinha(entry);
     enviarRolagem(entry);
+  }
+
+  function handleRolar() {
+    const rolagem = rolar({ alvo, trunfos: totalTrunfos, estorvos: totalEstorvos });
+    lancar({
+      rolagem: { ...rolagem, criticoEm: criticoDe(ficha, acao ?? undefined) },
+      // Golpes de crítico só existem em ataques; sem ação escolhida, vale o modo combate.
+      combate: emCombate && (!acao || !!acaoPorId(acao)?.ataque),
+      acao: acao ?? undefined,
+      semKarma: semKarma || undefined,
+    });
     if (pedidoAberto) atualizar({ pedidoFeito: pedidoAberto.id });
     setTrocados([]);
     setTrunfos(0);
     setEstorvos(0);
+    setMagico(false);
   }
 
   function gastarKarma(n: number) {
-    if (!minhaRef.current || n > ficha.karma) return;
+    if (!minhaRef.current || minhaRef.current.semKarma || n > ficha.karma) return;
     atualizar((f) => ({ karma: f.karma - n }));
     aplicarMinha((e) => ({ ...e, karma: e.karma + n }));
   }
@@ -204,19 +207,26 @@ export default function JogarView({
   function usarHeroico() {
     const e = minhaRef.current;
     if (!e || e.karmaGanho || e.karma > 0 || ficha.dadosHeroicos <= 0) return;
-    animar();
+    animar(e.id);
     atualizar((f) => ({ dadosHeroicos: f.dadosHeroicos - 1 }));
-    aplicarMinha((x) => ({ ...x, criticos: [], heroicoUsado: true, rolagem: rerolarHeroico(x.rolagem, rolarUmDado()) }));
+    aplicarMinha((x) => ({
+      ...x, criticos: [], heroicoUsado: true,
+      rerolado: x.rolagem.dados.indexOf(Math.min(...x.rolagem.dados)),
+      rolagem: rerolarHeroico(x.rolagem, rolarUmDado()),
+    }));
   }
   function usarPoder() {
     const e = minhaRef.current;
     if (!e || e.karmaGanho || ficha.dadosPoder <= 0) return;
-    animar();
+    animar(e.id);
     atualizar((f) => ({ dadosPoder: f.dadosPoder - 1 }));
     aplicarMinha((x) => ({ ...x, rolagem: adicionarDadoPoder(x.rolagem, rolarUmDado()) }));
   }
 
   function confirmarCritico() {
+    const m = minhaRef.current;
+    if (!m || !critAberto(m.criticos, m.rolagem.criticoEm)) return;
+    animar(m.id);
     aplicarMinha((e) =>
       critAberto(e.criticos, e.rolagem.criticoEm)
         ? { ...e, criticos: [...e.criticos, { natural: rolarUmDado(), karma: 0 }] }
@@ -229,13 +239,21 @@ export default function JogarView({
     aplicarMinha((e) => ({ ...e, criticos: e.criticos.map((c, i) => (i === e.criticos.length - 1 ? { ...c, karma: c.karma + n } : c)) }));
   }
   function heroicoNoCritico() {
-    if (ficha.dadosHeroicos <= 0) return;
+    const m = minhaRef.current;
+    if (!m || ficha.dadosHeroicos <= 0) return;
+    animar(m.id);
     atualizar((f) => ({ dadosHeroicos: f.dadosHeroicos - 1 }));
-    aplicarMinha((e) => ({ ...e, criticos: [...e.criticos.slice(0, -1), { natural: rolarUmDado(), karma: 0 }] }));
+    aplicarMinha((e) => ({
+      ...e,
+      rerolado: e.rolagem.dados.length + e.criticos.length - 1,
+      criticos: [...e.criticos.slice(0, -1), { natural: rolarUmDado(), karma: 0 }],
+    }));
   }
 
+  // Trunfo contra o miasma (MD pág. 103) é mais um dado no conjunto.
+  const dadosMiasma = ficha.resistenciaMiasma + (temOpcao(ficha, "mente-fechada") ? 1 : 0) + (trunfoMiasma ? 1 : 0);
   function rolarMiasma() {
-    const dados = rolarPoolMiasma(ficha.resistenciaMiasma);
+    const dados = rolarPoolMiasma(dadosMiasma);
     enviarRolagem({
       tipo: "miasma", id: crypto.randomUUID(), autor: jogador.nome, cor: jogador.cor,
       dados, sucesso: sucessoMiasma(dados), timestamp: Date.now(),
@@ -246,21 +264,19 @@ export default function JogarView({
 
   function usarHabilidade(h: Habilidade, custoKarma = 0) {
     if (!disponivel(ficha, h, emCombate, rodada) || custoKarma > ficha.karma) return;
-    const dado = h.efeito === "rolar" ? rolarUmDado() : null;
     atualizar((f) => ({
       usos: marcarUso(f, h, emCombate, rodada),
       ...(h.efeito === "sofrer" ? { vidaAtual: Math.max(0, f.vidaAtual - 1), ancorado: false } : {}),
       ...(h.efeito === "barreira" ? { barreira: true } : {}),
       ...(h.efeito === "karma2" ? { karma: f.karma + 2 } : {}),
+      ...(h.efeito === "karmaContra" ? { karma: Math.max(0, f.karma - 1) } : {}),
       ...(h.efeito === "escudo" ? (custoKarma ? { karma: f.karma - custoKarma } : { estilo: "", armadura: 4 }) : {}),
     }));
-    const ok = dado === null || dado >= (h.alvo ?? 4);
-    logar({
-      icone: "⭐",
-      dados: dado === null ? [] : [dado],
-      desfecho: dado === null ? "neutro" : ok ? "sucesso" : "falha",
-      texto: `${h.nome}${dado === null ? "" : ok ? ": conseguiu!" : ": não conseguiu"}`,
-    });
+    // As habilidades de dado são uma jogada comum: aceitam Karma e Dado Heroico (págs. 7–8).
+    if (h.efeito === "rolar") {
+      const r = rolar({ alvo: (h.alvo ?? alvo) as Difficulty, trunfos: 0, estorvos: ligados.filter((m) => m.estorvo).length });
+      lancar({ rolagem: r, combate: false, titulo: h.nome });
+    } else logar({ icone: "⭐", dados: [], desfecho: "neutro", texto: h.efeito === "karmaContra" ? `${h.nome}: −1 em um dado do mestre` : h.nome });
   }
   function usarTalisma(ganho: number) {
     if (!disponivel(ficha, TALISMA, emCombate, rodada)) return;
@@ -271,6 +287,7 @@ export default function JogarView({
   const av = minha ? avaliar(minha.rolagem, minha.karma) : null;
   const falta = minha ? karmaQueFalta(minha.rolagem, minha.karma) : null;
   const criticoEm = minha?.rolagem.criticoEm ?? 6;
+  const heroicoAdianta = !!minha && !rerolarHeroico(minha.rolagem, 6).umNatural;
   const ultimoCrit = minha?.criticos.at(-1);
   const faltaCrit = ultimoCrit && ultimoCrit.natural !== 1 ? criticoEm - valorCritico(ultimoCrit) : 0;
   const karmaLivre = livreNaRodada(ficha.karmaRodada, emCombate, rodada);
@@ -309,7 +326,7 @@ export default function JogarView({
               <button className="bom" onClick={() => atualizar({ ancorado: false })}>⚓ Feitiço ancorado ✕</button>
             )}
           </div>
-          {ficha.dadosHeroicos === 0 && ficha.karma >= 5 && (
+          {ficha.dadosHeroicos < Math.max(1, ficha.heroicosSessao) && ficha.karma >= 5 && (
             <button className="ficha-btn" onClick={() => atualizar((f) => ({ karma: f.karma - 5, dadosHeroicos: f.dadosHeroicos + 1 }))}>
               ✨ Recuperar o Dado Heroico (5 Karma)
             </button>
@@ -333,7 +350,7 @@ export default function JogarView({
         {ehMestre ? (
           <div className="alvo-botoes">
             {DIFICULDADES.map((d) => (
-              <button key={d.valor} className={alvo === d.valor ? "ativo" : ""} onClick={() => definirAlvo(d.valor)}>
+              <button key={d.valor} className={alvo === d.valor ? "ativo" : ""} onClick={() => definirAlvo(d.valor).catch(mostrarErro)}>
                 <strong>{d.valor}+</strong>
                 <small>{d.nome}</small>
               </button>
@@ -386,6 +403,11 @@ export default function JogarView({
             {m.ligado ? (m.estorvo ? "− " : "+ ") : ""}{m.rotulo}
           </button>
         ))}
+        {acao === "resistir" && (
+          <button className={semKarma ? "ativo" : ""} aria-pressed={semKarma} onClick={() => setMagico(!magico)}>
+            🔮 Contra mágica (sem Karma)
+          </button>
+        )}
       </div>
 
       <section className="modificadores modificadores-2">
@@ -401,14 +423,17 @@ export default function JogarView({
       </button>
 
       {minha && av && falta && (
-        <section ref={resultadoRef} className={`resultado desfecho-${av.desfecho}`}>
+        <section ref={resultadoRef} className={`resultado ${rolando ? "" : `desfecho-${av.desfecho}`}`}>
           <div className="dados-linha">
             {minha.rolagem.dados.map((v, i) => (
               <Dado key={i} valor={v} escolhido={i === minha.rolagem.indiceEscolhido} grande rolando={rolando} />
             ))}
           </div>
-          <div className="desfecho-texto">{textoDesfecho(av.desfecho, minha.rolagem.umNatural, minha.combate)}</div>
-          {minha.karma > 0 && (
+          {minha.titulo && <div className="detalhe">⭐ {minha.titulo} ({minha.rolagem.alvo}+)</div>}
+          <div className="desfecho-texto">
+            {rolando ? "Rolando…" : textoDesfecho(av.desfecho, minha.rolagem.umNatural, minha.combate)}
+          </div>
+          {!rolando && minha.karma > 0 && (
             <div className="detalhe">
               {minha.rolagem.natural} + {minha.karma} Karma = {av.valorFinal}
               {minha.criticos.length === 0 && !minha.karmaGanho && (
@@ -417,9 +442,10 @@ export default function JogarView({
             </div>
           )}
 
-          {!minha.karmaGanho && (
+          {!rolando && !minha.karmaGanho && (
             <div className="opcoes-resultado">
-              {falta.sucesso !== null && falta.sucesso <= ficha.karma && (
+              {minha.semKarma && av.desfecho === "falha" && <small>Contra mágica não dá para usar Karma.</small>}
+              {!minha.semKarma && falta.sucesso !== null && falta.sucesso <= ficha.karma && (
                 <button className="destaque" onClick={() => gastarKarma(falta.sucesso!)}>
                   💠 Gastar {falta.sucesso} e ter sucesso
                 </button>
@@ -427,7 +453,10 @@ export default function JogarView({
               {minha.combate && falta.critico !== null && falta.critico !== falta.sucesso && falta.critico <= ficha.karma && (
                 <button onClick={() => gastarKarma(falta.critico!)}>💠 Gastar {falta.critico} e fazer CRÍTICO</button>
               )}
-              {av.desfecho !== "critico" && minha.karma === 0 && ficha.dadosHeroicos > 0 && (
+              {av.desfecho !== "critico" && minha.karma === 0 && ficha.dadosHeroicos > 0 && !heroicoAdianta && (
+                <small>Há mais de um 1: nem o Dado Heroico salva esta jogada.</small>
+              )}
+              {av.desfecho !== "critico" && minha.karma === 0 && ficha.dadosHeroicos > 0 && heroicoAdianta && (
                 <button className={minha.rolagem.umNatural ? "destaque" : ""} onClick={usarHeroico}>
                   ✨ Dado Heroico: rolar de novo
                 </button>
@@ -445,7 +474,7 @@ export default function JogarView({
           )}
           {minha.karmaGanho && <div className="detalhe">😅 Falha aceita: +{fx.karmaPorFalha} Karma</div>}
 
-          {av.desfecho === "critico" && minha.combate && (
+          {!rolando && av.desfecho === "critico" && minha.combate && (
             <div className="critico-area">
               {minha.criticos.length > 0 && (
                 <div className="dados-linha criticos">
@@ -491,8 +520,8 @@ export default function JogarView({
                   <p>{h.desc}</p>
                 </div>
                 {livre ? (
-                  <button disabled={semEscudo || morreria || (h.efeito === "barreira" && ficha.barreira)} onClick={() => usarHabilidade(h)}>
-                    {semEscudo ? "Sem escudo" : morreria ? "Vida baixa" : h.efeito === "rolar" ? `🎲 ${h.alvo}+` : "Usar"}
+                  <button disabled={semEscudo || morreria || (h.efeito === "karmaContra" && ficha.karma < 1) || (h.efeito === "barreira" && ficha.barreira)} onClick={() => usarHabilidade(h)}>
+                    {semEscudo ? "Sem escudo" : morreria ? "Vida baixa" : h.efeito === "rolar" ? `🎲 ${h.alvo ?? alvo}+` : h.efeito === "karmaContra" ? "💠 1" : "Usar"}
                   </button>
                 ) : h.id === "luz-sagrada" ? (
                   <button disabled={ficha.karma < 5}
@@ -522,7 +551,7 @@ export default function JogarView({
               <span className="usada">Usada</span>
             )}
           </div>
-          {fx.compartilhaKarma && <DarKarma ficha={ficha} atualizar={atualizar} logar={logar} />}
+          {fx.compartilhaKarma && <DarKarma ficha={ficha} atualizar={atualizar} logar={logar} mostrarErro={mostrarErro} />}
         </details>
       )}
 
@@ -535,9 +564,15 @@ export default function JogarView({
             {cenario && condicao("atordoado", "💫 Atordoado")}
           </div>
           {cenario && (
-            <button className="rolar-miasma" onClick={rolarMiasma}>
-              🟢 Resistir ao Miasma ({ficha.resistenciaMiasma}D6, salva com um 6)
-            </button>
+            <>
+              <label className="mestre-linha">
+                <input type="checkbox" checked={trunfoMiasma} onChange={(e) => setTrunfoMiasma(e.target.checked)} /> Tenho Trunfo
+                (alguém com Percepção Extrassensorial por perto, por exemplo)
+              </label>
+              <button className="rolar-miasma" onClick={rolarMiasma}>
+                🟢 Resistir ao Miasma ({dadosMiasma}D6, salva com um 6)
+              </button>
+            </>
           )}
           <Duelo ficha={ficha} atualizar={atualizar} logar={logar} />
           {cenario && <Granada ficha={ficha} atualizar={atualizar} logar={logar} />}
@@ -545,6 +580,10 @@ export default function JogarView({
       )}
 
       <Historico log={log} />
+      <label className="mestre-linha">
+        <input type="checkbox" checked={dados3d} onChange={(e) => { ligarDadosNaMesa(e.target.checked); setDados3d(e.target.checked); }} />
+        🎲 Mostrar os dados rolando na mesa (só para mim)
+      </label>
     </div>
   );
 }

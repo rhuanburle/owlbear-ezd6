@@ -3,7 +3,7 @@ import type { Difficulty, Rodada } from "./ezd6";
 import {
   alterarTodasFichas, aoMudarAlvo, aoMudarCenario, aoMudarCombate, aoMudarJogador, aoMudarMinhaFicha,
   aoMudarPedido, aoMudarRodada, aoMudarVeiculos, aoReceberRolagem, assumirFicha, dentroDoOwlbear, enviarRolagem,
-  guardarPendente, lerHistorico, limparPendente, obterAlvo, obterCenario, obterCombate, obterFicha, obterJogador,
+  guardarPendente, lerHistorico, lerPendente, limparPendente, obterAlvo, obterCenario, obterCombate, obterFicha, obterJogador,
   obterPedido, obterRodada, obterVeiculos, quandoPronto, registrarNoHistorico, salvarFicha, salvarFichaAoFechar,
   salvarVeiculos,
 } from "./obr";
@@ -69,6 +69,11 @@ export default function App() {
         setCarregada(true);
         fichaRef.current = f;
         setFicha(f);
+        const p = lerPendente();
+        if (p) {
+          pendenteRef.current = p;
+          void gravarPendente(); // tenta de novo e, se não der, mostra o motivo
+        }
       }).catch(mostrarErro);
       obterRodada().then(setRodada);
       obterPedido().then(setPedido);
@@ -123,7 +128,7 @@ export default function App() {
   }, [cenario, aba]);
 
   /** Registra um acontecimento no histórico compartilhado (mesmo id => atualiza). */
-  function logar(e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id: string = crypto.randomUUID()) {
+  function logar(e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "contra" | "desfecho">, id: string = crypto.randomUUID()) {
     enviarRolagem({ ...e, tipo: "info", id, autor: jogadorRef.current.nome, cor: jogadorRef.current.cor, timestamp: Date.now() });
   }
 
@@ -133,6 +138,7 @@ export default function App() {
     modo: EntradaMagia["modo"];
     dados: number[];
     oposicao: number[];
+    rerolado?: number;
     texto: string;
     desfecho: EntradaMagia["desfecho"];
   }) {
@@ -144,6 +150,7 @@ export default function App() {
       modo: m.modo,
       dados: m.dados,
       oposicao: m.oposicao,
+      rerolado: m.rerolado,
       texto: m.texto,
       desfecho: m.desfecho,
       timestamp: Date.now(),
@@ -319,14 +326,17 @@ export default function App() {
           pedido={pedido}
           log={log}
           logar={logar}
+          mostrarErro={mostrarErro}
         />
       </div>
-      {aba === "magia" && <MagiaView ficha={ficha} atualizar={atualizarFicha} logar={registrarMagia} cenario={cenario} />}
+      {aba === "magia" && <MagiaView ficha={ficha} atualizar={atualizarFicha} logar={registrarMagia} cenario={cenario} emCombate={emCombate} rodada={rodada} />}
       {aba === "ficha" && (
         <FichaView
           ficha={ficha}
           atualizar={atualizarFicha}
           cenario={cenario}
+          emCombate={emCombate}
+          rodada={rodada}
           trocarFicha={trocarFicha}
           recriar={() => setCriando(true)}
         />
@@ -342,6 +352,7 @@ export default function App() {
           cenario={cenario}
           pedido={pedido}
           aplicarATodos={aplicarATodos}
+          logar={logar}
           mostrarErro={mostrarErro}
         />
       )}
