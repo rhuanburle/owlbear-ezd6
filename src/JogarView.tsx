@@ -111,6 +111,13 @@ export default function JogarView({
     if (pedidoId) escolherAcao((pedidoAcao as AcaoId) ?? null);
   }, [pedidoId, pedidoAcao]);
 
+  // O painel do Owlbear é baixo: leva a tela até o resultado da jogada nova.
+  const resultadoRef = useRef<HTMLElement>(null);
+  const minhaId = minha?.id;
+  useEffect(() => {
+    if (minhaId) resultadoRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [minhaId]);
+
   const padrao: Motivo[] = [
     ...fx.trunfos
       .filter((x) => x.acao === acao)
@@ -394,7 +401,7 @@ export default function JogarView({
       </button>
 
       {minha && av && falta && (
-        <section className={`resultado desfecho-${av.desfecho}`}>
+        <section ref={resultadoRef} className={`resultado desfecho-${av.desfecho}`}>
           <div className="dados-linha">
             {minha.rolagem.dados.map((v, i) => (
               <Dado key={i} valor={v} escolhido={i === minha.rolagem.indiceEscolhido} grande rolando={rolando} />
