@@ -116,7 +116,7 @@ it("o mestre cria fichas prontas sem mexer na própria, e elas cabem na sala", a
   await obr.salvarFicha({ nome: "Mestre" }, { ...FICHA_PADRAO, nome: "Mestre" });
   for (const p of FICHAS_PRONTAS) await obr.criarFichaPronta({ ...p.ficha, entregueA: "j1" });
   const fichas = await obr.obterTodasFichas();
-  expect(fichas).toHaveLength(7);
+  expect(fichas).toHaveLength(FICHAS_PRONTAS.length + 1);
   expect((await obr.obterFicha()).nome).toBe("Mestre");
 
   const entregue = fichas.find((f) => f.ficha.nome === "Escaldo")!;
