@@ -203,7 +203,8 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false, em
   const classe = escolhendo ? "" : desfecho === "falha" ? "mag-falha" : desfecho.startsWith("falha") || desfecho === "dissipado" ? "mag-aviso" : "mag-sucesso";
   const texto = av ? textoConjuracao(av) : avM ? textoMilagre(avM) : "";
   const encerrada = !!resultado?.karmaGanho;
-  const tapavel = ficha.dadosHeroicos > 0 && !encerrada;
+  // Depois de pagar o Refluxo a mágica já deu certo: rolar de novo só desfaria.
+  const tapavel = ficha.dadosHeroicos > 0 && !encerrada && !resultado?.refluxo;
   const falhou = ["falha", "falha-1", "dissipado"].includes(desfecho);
   const karmaPorFalha = efeitos(ficha).karmaPorFalha;
 
@@ -342,7 +343,8 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false, em
           {resultado.efeito && <div className="mag-hint">⚡ Refluxo: {resultado.efeito}</div>}
           {encerrada && <div className="mag-hint">😅 Falha aceita: +{karmaPorFalha} Karma</div>}
 
-          {cenario && falhou && !encerrada && ficha.dadosPoder > 0 && (
+          {/* O Dado de Poder não tira o 1 que anulou a jogada (MD pág. 110): aí ele não adianta. */}
+          {cenario && desfecho === "falha" && !encerrada && ficha.dadosPoder > 0 && (
             <button className="oferenda-btn" onClick={dadoDePoder}>🔋 Dado de Poder: +1 dado</button>
           )}
           {falhou && !encerrada && livreNaRodada(ficha.karmaRodada, emCombate, rodada) && (

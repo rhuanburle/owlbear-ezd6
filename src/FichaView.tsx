@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { ACOES, INCLINACOES, inclinacaoPorId, inclinacaoRepetida, lista, opcoesDe, trilhaPorId } from "./catalogo";
+import {
+  ACOES, INCLINACOES, NOME_LISTA, inclinacaoPorId, inclinacaoRepetida, lista, mutacoesPendentes, opcoesDe, trilhaPorId,
+} from "./catalogo";
+import type { Opcao } from "./catalogo";
 import type { Rodada } from "./ezd6";
 import { aoMudarFichas, chaveFicha, dentroDoOwlbear, obterTodasFichas } from "./obr";
 import type { FichaSalva } from "./obr";
@@ -100,6 +103,14 @@ function LojaXP({ ficha, atualizar, emCombate, rodada }: Pick<Props, "ficha" | "
   const TROCA = { id: "troca-poder", escopo: "rodada" as const };
   const podeTrocar = disponivel(ficha, TROCA, emCombate, rodada);
   const talentos = INCLINACOES.talento.filter((i) => tem.includes(i.id)).length;
+  /** Acrescenta a inclinação e o que ela muda na ficha. */
+  const somar = (f: Ficha, nova: Opcao): Partial<Ficha> => ({
+    inclIds: [...lista(f.inclIds), nova.id].join(","),
+    inclinacoes: `${f.inclinacoes}\n${nova.nome}`.trim(),
+    suprimentosMax: f.suprimentosMax + (nova.fx?.suprimentosMax ?? 0),
+    armadura: f.armadura === 0 ? 0 : Math.max(2, f.armadura - (nova.fx?.armadura ?? 0)),
+    karmaSessao: Math.max(f.karmaSessao, nova.fx?.karmaSessao ?? 0),
+  });
   const outroTraquejo = trilha?.traquejos?.find((x) => !lista(ficha.traquejo).includes(x.id));
   return (
     <details className="bloco">
@@ -132,13 +143,7 @@ function LojaXP({ ficha, atualizar, emCombate, rodada }: Pick<Props, "ficha" | "
           onChange={(e) => {
             const nova = inclinacaoPorId(e.target.value);
             if (!nova) return;
-            comprar(3, (f) => ({
-              inclIds: [...lista(f.inclIds), nova.id].join(","),
-              inclinacoes: `${f.inclinacoes}\n${nova.nome}`.trim(),
-              suprimentosMax: f.suprimentosMax + (nova.fx?.suprimentosMax ?? 0),
-              armadura: f.armadura === 0 ? 0 : Math.max(2, f.armadura - (nova.fx?.armadura ?? 0)),
-              karmaSessao: Math.max(f.karmaSessao, nova.fx?.karmaSessao ?? 0),
-            }));
+            comprar(3, (f) => somar(f, nova));
           }}>
           <option value="">Comprar inclinação (3 XP)…</option>
           {trilha.listas.flatMap((l) => INCLINACOES[l.lista]).filter((i) => !tem.includes(i.id) && !inclinacaoRepetida(ficha.trilhaId, i)).map((i) => (
@@ -146,6 +151,16 @@ function LojaXP({ ficha, atualizar, emCombate, rodada }: Pick<Props, "ficha" | "
           ))}
         </select>
       )}
+      {mutacoesPendentes(ficha).map((l) => (
+        <select key={l} value="" aria-label={`Escolher de ${NOME_LISTA[l]}`}
+          onChange={(e) => {
+            const nova = inclinacaoPorId(e.target.value);
+            if (nova) atualizar((f) => somar(f, nova));
+          }}>
+          <option value="">Escolher 1 de {NOME_LISTA[l]} (já incluída)…</option>
+          {INCLINACOES[l].map((i) => <option key={i.id} value={i.id}>{i.nome}: {i.desc}</option>)}
+        </select>
+      ))}
       <small>Pelo menos metade das inclinações deve ser de Talentos (você tem {talentos} de {tem.length}).</small>
       <div className="mestre-linha">
         <button className="ficha-btn" disabled={ficha.dadosPoder < 1 || !podeTrocar}

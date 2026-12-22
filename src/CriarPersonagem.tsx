@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   ACOES, CIRCULOS, ESPECIES, INCLINACOES, NOME_LISTA, TRILHAS, TRILHAS_MD, faltamPorLista,
-  inclinacaoRepetida, montarFicha, quantasInclinacoes, trilhaPorId,
+  inclinacaoRepetida, listasDe, montarFicha, quantasInclinacoes, semSobras, trilhaPorId,
 } from "./catalogo";
 import type { Escolhas } from "./catalogo";
 import type { Ficha } from "./ficha";
@@ -55,24 +55,26 @@ export default function CriarPersonagem({ cenario, concluir, cancelar }: Props) 
   const atual = passos[Math.min(passo, passos.length - 1)];
   const ultimo = passo >= passos.length - 1;
 
+  const listas = listasDe(e.trilhaId, e.inclinacoes);
+  const cheia = (l: (typeof listas)[number], ids: string[]) =>
+    !!l.max && INCLINACOES[l.lista].filter((i) => ids.includes(i.id)).length >= l.max;
+
   function alternarIncl(id: string) {
-    if (e.inclinacoes.includes(id)) mudar({ inclinacoes: e.inclinacoes.filter((x) => x !== id) });
+    if (e.inclinacoes.includes(id)) mudar({ inclinacoes: semSobras(e.trilhaId, e.inclinacoes.filter((x) => x !== id)) });
     else if (restam > 0) mudar({ inclinacoes: [...e.inclinacoes, id] });
   }
 
-  /** Completa o que falta ao acaso, respeitando os mínimos de cada lista. */
+  /** Escolhe tudo ao acaso, primeiro o mínimo de cada lista. */
   function sortearIncl() {
-    const listas = trilha?.listas ?? [];
-    const livres = (l: (typeof listas)[number]["lista"], ja: string[]) =>
-      INCLINACOES[l].filter((i) => !ja.includes(i.id) && !inclinacaoRepetida(e.trilhaId, i)).map((i) => i.id);
-    let escolhidas: string[] = [];
-    for (const { lista, min } of listas) {
-      for (let k = 0; k < min; k++) escolhidas = [...escolhidas, sortear(livres(lista, escolhidas))];
+    let ids: string[] = [];
+    while (ids.length < quantasInclinacoes({ ...e, inclinacoes: ids }, cenario)) {
+      const todas = listasDe(e.trilhaId, ids);
+      const devendo = todas.filter((l) => INCLINACOES[l.lista].filter((i) => ids.includes(i.id)).length < l.min);
+      const de = devendo.length > 0 ? devendo : todas.filter((l) => !cheia(l, ids));
+      ids = [...ids, sortear(de.flatMap((l) => INCLINACOES[l.lista])
+        .filter((i) => !ids.includes(i.id) && !inclinacaoRepetida(e.trilhaId, i))).id];
     }
-    while (escolhidas.length < total) {
-      escolhidas = [...escolhidas, sortear(listas.flatMap((l) => livres(l.lista, escolhidas)))];
-    }
-    mudar({ inclinacoes: escolhidas });
+    mudar({ inclinacoes: ids });
   }
 
   return (
@@ -122,16 +124,16 @@ export default function CriarPersonagem({ cenario, concluir, cancelar }: Props) 
             {faltam.length > 0 && ` · mínimo: ${faltam.join(" e ")}`}
             <button onClick={sortearIncl}>🎲 Sortear</button>
           </div>
-          {trilha?.listas.map(({ lista }) => (
-            <div key={lista}>
-              {trilha.listas.length > 1 && <h3>{NOME_LISTA[lista]}</h3>}
+          {listas.map((l) => (
+            <div key={l.lista}>
+              {listas.length > 1 && <h3>{NOME_LISTA[l.lista]}{l.max && " (escolha 1)"}</h3>}
               <div className="cartoes">
-                {INCLINACOES[lista].map((i) => {
+                {INCLINACOES[l.lista].map((i) => {
                   const repetida = inclinacaoRepetida(e.trilhaId, i);
                   const ativo = e.inclinacoes.includes(i.id);
                   return (
                     <Cartao key={i.id} nome={i.nome} desc={repetida ? "Sua Trilha já tem isso." : i.desc}
-                      ativo={ativo} desligado={repetida || (!ativo && restam === 0)} onClick={() => alternarIncl(i.id)} />
+                      ativo={ativo} desligado={repetida || (!ativo && (restam === 0 || cheia(l, e.inclinacoes)))} onClick={() => alternarIncl(i.id)} />
                   );
                 })}
               </div>

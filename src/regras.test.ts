@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adicionarDadoPoder, avaliar, golpesDeCritico, livreNaRodada, rerolarHeroico, rolar } from "./ezd6";
+import { adicionarDadoPoder, atacarComInimigo, avaliar, golpesDeCritico, jogarDados, livreNaRodada, rerolarHeroico, rolar } from "./ezd6";
 import { FICHA_PADRAO, compactarFicha, descansar, normalizarFicha, recuperarPendente } from "./ficha";
 import { avaliarConjuracao } from "./magia";
 import { naturalDe } from "./salvaguarda";
@@ -95,4 +95,28 @@ describe("ficha", () => {
 it("Talento Psíquico falha também com 2", () => {
   expect(avaliarConjuracao([2, 6], [3], false).desfecho).toBe("sucesso");
   expect(avaliarConjuracao([2, 6], [3], false, 2)).toMatchObject({ desfecho: "falha-1", golpesRefluxo: 1 });
+});
+
+describe("ataque do inimigo", () => {
+  const i = { acerta: 3, ataques: 1 };
+  it("o 6 é crítico e continua somando", () => {
+    expect(atacarComInimigo(i, faces(6, 6, 2))).toEqual({ dados: [6, 6, 2], golpes: 2 });
+  });
+  it("sem crítico, o 6 causa só o Golpe do acerto", () => {
+    expect(atacarComInimigo({ ...i, critico: 0 }, faces(6))).toEqual({ dados: [6], golpes: 1 });
+  });
+  it("crítico em 5+, menos quando só o 6 acerta", () => {
+    expect(atacarComInimigo({ ...i, critico: 5 }, faces(5, 5, 4)).golpes).toBe(2);
+    expect(atacarComInimigo({ ...i, critico: 5, acerta: 6 }, faces(6, 5)).golpes).toBe(1);
+  });
+  it("arma grande, Trunfo e Estorvo", () => {
+    expect(atacarComInimigo({ ...i, dano: 2 }, faces(4)).golpes).toBe(2);
+    expect(atacarComInimigo({ ...i, saldo: 1 }, faces(1, 4)).golpes).toBe(1);
+    expect(atacarComInimigo({ ...i, saldo: -1 }, faces(1, 4)).golpes).toBe(0);
+  });
+});
+
+it("jogarDados: Trunfo vale o maior e Estorvo o menor", () => {
+  expect(jogarDados(1, faces(2, 5))).toEqual({ dados: [2, 5], natural: 5 });
+  expect(jogarDados(-1, faces(2, 5)).natural).toBe(2);
 });

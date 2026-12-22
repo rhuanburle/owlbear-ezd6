@@ -78,6 +78,10 @@ export interface Opcao {
   naoAcumula?: boolean;
   /** Trilhas que não podem escolher esta inclinação. */
   proibidaPara?: string[];
+  /** Como muda a chance de o inimigo acertar (o mestre vê ao escolher o alvo). */
+  defesa?: string;
+  /** Dá direito a uma mutação desta lista. */
+  mutacao?: "fisica" | "mental";
 }
 
 export type ListaIncl = "basico" | "talento" | "fisica" | "mental" | "dna" | "bio";
@@ -116,7 +120,7 @@ export const TRILHAS: Trilha[] = [
     trunfos: [t("saber"), t("oficio", "arte")],
     habilidades: [{ id: "fios", nome: "Fios do Destino", desc: "Com você por perto, o grupo pode gastar Karma contra o mestre: cada ponto baixa 1 em um dado dele.", escopo: "livre", efeito: "karmaContra" }] },
   { id: "frade", nome: "Frade / Freira", desc: "Devoto que cura aliados.", vida: 3, armadura: 5, milagrosa: 5, listas: BASICO, qtd: 0,
-    trunfos: [t("saber", "religião"), t("resistir", "poder profano")],
+    trunfos: [t("saber", "religião"), t("resistir", "magia profana")],
     habilidades: [
       { id: "cura-empatica", nome: "Cura Empática", desc: "Ação livre: você perde 1 Golpe e um aliado perto recupera 1.", escopo: "livre", efeito: "sofrer" },
       { id: "luz-sagrada", nome: "Luz Sagrada", desc: "Ação: 1 dado por aliado perto, cada 4+ cura 1 Golpe; ou 1 Golpe em cada inimigo perto (2 em mortos-vivos e demônios). Aceita Karma.", escopo: "dia" },
@@ -190,7 +194,7 @@ export const ESPECIES: (Opcao & { inclinacoes: number })[] = [
   { id: "humano", nome: "Humano", desc: "Versátil: 3 inclinações em vez de 2.", inclinacoes: 3 },
   { id: "anao", nome: "Anão", desc: "Enxerga longe na penumbra e resiste a venenos.", inclinacoes: 2, trunfos: [t("resistir", "veneno")] },
   { id: "elfo", nome: "Elfo", desc: "Enxerga longe na penumbra e resiste a magias na mente.", inclinacoes: 2, trunfos: [t("resistir", "magia mental")] },
-  { id: "halfling", nome: "Halfling", desc: "Difícil de acertar por inimigos maiores e começa com uma poção de cura.", inclinacoes: 2 },
+  { id: "halfling", nome: "Halfling", desc: "Difícil de acertar por inimigos maiores e começa com uma poção de cura.", inclinacoes: 2, defesa: "inimigos maiores precisam de +1 para acertar" },
   { id: "goblin", nome: "Goblin", desc: "Esconde-se fácil e enxerga longe na penumbra.", inclinacoes: 2 },
 ];
 
@@ -224,7 +228,7 @@ const basico: Opcao[] = [
   { id: "faro", nome: "Faro por Tesouro", desc: "Percebe tesouros escondidos por perto." },
   { id: "quintal", nome: "Feitiçaria de Fundo de Quintal", desc: "Usa pergaminhos e começa com dois." },
   { id: "felino", nome: "Felino(a)", desc: "Difícil de derrubar; evita quedas com 4+.", habilidades: [{ id: "felino", nome: "Evitar queda", desc: "Salvaguarda contra queda (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
-  { id: "fiel", nome: "Fiel", desc: "Mortos-vivos e demônios só o acertam com 5+." },
+  { id: "fiel", nome: "Fiel", desc: "Mortos-vivos e demônios só o acertam com 5+.", defesa: "mortos-vivos e demônios só acertam com 5+" },
   { id: "furtividade", nome: "Furtividade", desc: "Trunfo para se esconder.", trunfos: [t("furtivo")] },
   { id: "inspirador", nome: "Inspirador(a)", desc: "Pode dar seu Karma a quem estiver à vista.", fx: { compartilhaKarma: true } },
   { id: "nimbo", nome: "Nimbo de Luz", desc: "Invoca um orbe de luz.", habilidades: [{ id: "nimbo", nome: "Nimbo de Luz", desc: "Um orbe de luz segue você.", escopo: "dia" }] },
@@ -252,7 +256,7 @@ const talento: Opcao[] = [
   { id: "cliente", nome: "Cliente Preferencial", desc: "Mais opções de compra nos Refúgios." },
   { id: "md-combatente", nome: "Combatente", desc: "Trunfo em corpo a corpo.", trunfos: [t("corpo")], naoAcumula: true },
   { id: "md-duro", nome: "Duro(a) na Queda", desc: "No último Golpe, resiste com 4+.", fx: { duroNaQueda: true } },
-  { id: "colateral", nome: "Efeito Colateral", desc: "Ganha uma mutação física.", proibidaPara: SEM_CARNE },
+  { id: "colateral", nome: "Efeito Colateral", desc: "Ganha uma mutação física à sua escolha.", mutacao: "fisica", proibidaPara: SEM_CARNE },
   { id: "empatia", nome: "Empatia Animal", desc: "Trunfo com animais.", trunfos: [t("social", "animais"), t("natureza", "animais")] },
   { id: "escorregadio", nome: "Escorregadio(a)", desc: "Evita perigos inesperados com 4+.", habilidades: [{ id: "escorregadio", nome: "Escorregar do perigo", desc: "Evita um perigo inesperado, que não seja ataque (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
   { id: "md-felino", nome: "Felino(a)", desc: "Evita dano de queda com 4+.", habilidades: [{ id: "felino", nome: "Evitar queda", desc: "Evita o dano de queda (4+).", escopo: "livre", efeito: "rolar", alvo: 4 }] },
@@ -269,20 +273,20 @@ const talento: Opcao[] = [
   { id: "misterios", nome: "Mistérios da Queda", desc: "Trunfo sobre o mundo antigo.", trunfos: [t("saber", "mundo antigo")] },
   { id: "paranoia", nome: "Paranoia", desc: "Trunfo para notar perigos ocultos.", trunfos: [t("perceber", "perigo oculto")] },
   { id: "distante", nome: "Pensamento Distante", desc: "Trunfo contra controle mental e medo.", trunfos: [t("resistir", "controle mental, loucura ou medo")] },
-  { id: "chumbo", nome: "Pé de Chumbo", desc: "Trunfo para pilotar.", trunfos: [t("dirigir")] },
-  { id: "quebra-armadilhas", nome: "Quebra-Armadilhas", desc: "Trunfo contra armadilhas.", trunfos: [t("armadilha")] },
+  { id: "chumbo", nome: "Pé de Chumbo", desc: "Trunfo para pilotar e nas evasivas em colisões.", trunfos: [t("dirigir")] },
+  { id: "quebra-armadilhas", nome: "Quebra-Armadilhas", desc: "Trunfo para desativar armadilhas e nas evasivas contra elas.", trunfos: [t("armadilha")] },
   { id: "md-perigo", nome: "Sentido de Perigo", desc: "Quase nunca é surpreendido.", trunfos: [t("armadilha", "evitar a que disparou")] },
   { id: "sifao", nome: "Sifão de Miasma", desc: "Usa cristais de miasma." },
   { id: "sorrateiro", nome: "Sorrateiro(a)", desc: "Trunfo em furtividade e cobertura melhor.", trunfos: [t("furtivo")] },
   { id: "sortudo", nome: "Sortudo(a) de uma Figa", desc: "Começa cada sessão com 6 de Karma.", fx: { karmaSessao: 6 } },
   { id: "tagarela", nome: "Tagarela", desc: "Trunfo para convencer.", trunfos: [t("social")] },
-  { id: "talento-psi", nome: "Talento Psíquico", desc: "Ganha um poder mental que falha com 1 ou 2.", proibidaPara: SEM_CARNE },
+  { id: "talento-psi", nome: "Talento Psíquico", desc: "Ganha um poder mental à sua escolha, que falha com 1 ou 2.", mutacao: "mental", proibidaPara: SEM_CARNE },
   { id: "verme", nome: "Verme-Gástrico", desc: "Recupera todos os Golpes à noite, se alimentado.", proibidaPara: SEM_CARNE },
 ];
 
 const fisica: Opcao[] = [
-  { id: "borracha", nome: "Borracha Viva", desc: "Inimigos precisam de 4+ para acertar." },
-  { id: "cauda", nome: "Cauda Preênsil", desc: "+1 ação livre; Trunfo em agarrões.", trunfos: [t("forca", "agarrão")] },
+  { id: "borracha", nome: "Borracha Viva", desc: "Inimigos precisam de 4+ para acertar. Sofre 1 Golpe a menos de explosões e quedas.", defesa: "só é atingido com 4+" },
+  { id: "cauda", nome: "Cauda Preênsil", desc: "+1 ação livre; Trunfo em agarrões e para evitar quedas.", trunfos: [t("forca", "agarrão")] },
   { id: "cuspe", nome: "Cuspe Pegajoso", desc: "Cega um inimigo com 4+.", habilidades: [{ id: "cuspe", nome: "Cuspe Pegajoso", desc: "Cega um inimigo até o próximo turno (4+).", escopo: "cena", efeito: "rolar", alvo: 4 }] },
   { id: "eco", nome: "Ecolocalização", desc: "Age no escuro sem Estorvo." },
   { id: "escamas", nome: "Escamas Endurecidas", desc: "Armadura 1 passo melhor.", fx: { armadura: 1 } },
@@ -293,7 +297,7 @@ const fisica: Opcao[] = [
   { id: "salto", nome: "Salto Potente", desc: "Salta muito alto e longe." },
 ];
 const mental: Opcao[] = [
-  { id: "cintilar", nome: "Cintilar", desc: "Só é atingido com 5+ enquanto ancorado." },
+  { id: "cintilar", nome: "Cintilar", desc: "Só é atingido com 5+ enquanto ancorado.", defesa: "cintilando (ancorado), só é atingido com 5+" },
   { id: "desorientar", nome: "Desorientar", desc: "O alvo perde a próxima ação." },
   { id: "dreno", nome: "Dreno Vital", desc: "Tira vida de uns para curar outros (2 por 1)." },
   { id: "forca-mental", nome: "Força Mental", desc: "Arremessa inimigos e objetos." },
@@ -305,7 +309,7 @@ const mental: Opcao[] = [
   { id: "telepatia", nome: "Telepatia", desc: "Conversa pela mente." },
 ];
 const dna: Opcao[] = [
-  { id: "esqueleto", nome: "Esqueleto Flexível", desc: "Trunfo para escapar de amarras.", trunfos: [t("agil", "escapar de amarras")] },
+  { id: "esqueleto", nome: "Esqueleto Flexível", desc: "Trunfo para escapar de amarras. Sofre 1 Golpe a menos de explosões, quedas e colisões.", trunfos: [t("agil", "escapar de amarras")] },
   { id: "oleosa", nome: "Excreção Oleosa", desc: "Trunfo para escapar de agarrões.", trunfos: [t("agil", "escapar de agarrão")] },
   { id: "insone", nome: "Insone", desc: "Não precisa dormir." },
   { id: "membrana", nome: "Membrana Nictitante", desc: "Olhos protegidos de clarões e poeira." },
@@ -357,6 +361,8 @@ export function opcoesDe(f: Ficha): Opcao[] {
 }
 
 export const temOpcao = (f: Ficha, id: string) => opcoesDe(f).some((o) => o.id === id);
+
+export const defesasDe = (f: Ficha): string[] => opcoesDe(f).flatMap((o) => o.defesa ?? []);
 
 export interface Efeitos {
   /** Trunfos por ação, com a origem; `se` são os que dependem da situação. */
@@ -448,16 +454,43 @@ export interface Escolhas {
   armas: string;
 }
 
-export function quantasInclinacoes(e: Pick<Escolhas, "trilhaId" | "especieId">, cenario: boolean): number {
+/** Mutações que Efeito Colateral e Talento Psíquico dão, além das inclinações (MD págs. 29 e 31). */
+const mutacoesGanhas = (ids: string[]): ListaIncl[] => ids.flatMap((id) => inclinacaoPorId(id)?.mutacao ?? []);
+
+const quantasDa = (l: ListaIncl, ids: string[]) => INCLINACOES[l].filter((i) => ids.includes(i.id)).length;
+
+/** Listas da Trilha mais as liberadas por inclinação; `max` limita as que só vêm da inclinação. */
+export function listasDe(trilhaId: string, ids: string[]): { lista: ListaIncl; min: number; max?: number }[] {
+  const daTrilha = trilhaPorId(trilhaId)?.listas ?? [];
+  const ganhas = mutacoesGanhas(ids);
+  return [
+    ...daTrilha.map((l) => ({ ...l, min: l.min + ganhas.filter((g) => g === l.lista).length })),
+    ...ganhas.filter((g) => !daTrilha.some((l) => l.lista === g)).map((g) => ({ lista: g, min: 1, max: 1 })),
+  ];
+}
+
+/** Tira mutações que perderam a inclinação que as dava. */
+export const semSobras = (trilhaId: string, ids: string[]): string[] => {
+  const permitidas = listasDe(trilhaId, ids).flatMap((l) => INCLINACOES[l.lista].map((i) => i.id));
+  return ids.filter((id) => permitidas.includes(id));
+};
+
+/** Listas de onde a personagem ainda tem uma mutação a escolher. */
+export const mutacoesPendentes = (f: Ficha): ListaIncl[] =>
+  listasDe(f.trilhaId, lista(f.inclIds)).filter((l) => l.max && quantasDa(l.lista, lista(f.inclIds)) < l.max).map((l) => l.lista);
+
+export function quantasInclinacoes(
+  e: Pick<Escolhas, "trilhaId" | "especieId"> & Partial<Pick<Escolhas, "inclinacoes">>, cenario: boolean,
+): number {
   const tr = trilhaPorId(e.trilhaId);
-  if (cenario) return tr?.qtd ?? 0;
+  if (cenario) return (tr?.qtd ?? 0) + mutacoesGanhas(e.inclinacoes ?? []).length;
   return (ESPECIES.find((x) => x.id === e.especieId)?.inclinacoes ?? 0) + (tr?.qtd ?? 0);
 }
 
 /** Mínimos por lista que ainda faltam (ex.: Mutante precisa de 2 Mutações Físicas). */
 export function faltamPorLista(e: Escolhas): string[] {
-  return (trilhaPorId(e.trilhaId)?.listas ?? []).flatMap(({ lista: l, min }) => {
-    const falta = min - INCLINACOES[l].filter((i) => e.inclinacoes.includes(i.id)).length;
+  return listasDe(e.trilhaId, e.inclinacoes).flatMap(({ lista: l, min }) => {
+    const falta = min - quantasDa(l, e.inclinacoes);
     return falta > 0 ? [`${falta} de ${NOME_LISTA[l]}`] : [];
   });
 }

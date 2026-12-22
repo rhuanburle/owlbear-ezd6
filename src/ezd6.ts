@@ -191,6 +191,44 @@ export function indiceQueVale(dados: number[], comEstorvo: boolean, poder = 0): 
   return ordem[comEstorvo ? Math.min(poder, ordem.length - 1) : ordem.length - 1];
 }
 
+/** Joga 1 dado, mais um por ponto de saldo: positivo é Trunfo (vale o maior), negativo é Estorvo (o menor). */
+export function jogarDados(saldo: number, rng: RNG = Math.random): { dados: number[]; natural: number } {
+  const dados = Array.from({ length: 1 + Math.abs(saldo) }, () => rolarD6(rng));
+  return { dados, natural: dados[indiceQueVale(dados, saldo < 0)] };
+}
+
+export interface AtaqueInimigo {
+  acerta: number;
+  ataques: number;
+  /** Trunfo (1) ou Estorvo (-1) no ataque. */
+  saldo?: number;
+  /** Golpes de cada acerto: armas grandes causam 2 (básico, pág. 12). */
+  dano?: number;
+  /** Crítico com 6 (padrão), com 5+ (criaturas grandes) ou nunca (0: zumbi, enxame…). */
+  critico?: number;
+}
+
+/** Rola todos os ataques do inimigo; cada crítico soma 1 Golpe e rola de novo (págs. 12 e 54). */
+export function atacarComInimigo(i: AtaqueInimigo, rng: RNG = Math.random): { dados: number[]; golpes: number } {
+  const dados: number[] = [];
+  let golpes = 0;
+  // O 5 só é crítico se bastar para acertar (pág. 59).
+  const criticoEm = i.critico === 0 ? 7 : Math.max(i.critico ?? 6, i.acerta === 6 ? 6 : 0);
+  for (let k = 0; k < i.ataques; k++) {
+    const jogada = jogarDados(i.saldo ?? 0, rng);
+    dados.push(...jogada.dados);
+    let d = jogada.natural;
+    if (d === 1 || d < i.acerta) continue;
+    golpes += i.dano ?? 1;
+    while (d >= criticoEm) {
+      d = rolarD6(rng);
+      dados.push(d);
+      if (d >= criticoEm) golpes++;
+    }
+  }
+  return { dados, golpes };
+}
+
 function reavaliar(r: Rolagem, dados: number[], poder = r.poder): Rolagem {
   const indiceEscolhido = indiceQueVale(dados, r.modo === "estorvo", poder);
   const natural = dados[indiceEscolhido];

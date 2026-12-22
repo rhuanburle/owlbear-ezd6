@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { duelo, rolarUmDado } from "./ezd6";
+import { efeitos } from "./catalogo";
+import { duelo, indiceQueVale, jogarDados, livreNaRodada, rolarUmDado } from "./ezd6";
+import type { Rodada } from "./ezd6";
 import type { Ficha } from "./ficha";
 import type { EntradaInfo } from "./obr";
 import { useRolando } from "./useRolando";
@@ -12,16 +14,39 @@ interface Props {
 
 const rolar = (n: number) => Array.from({ length: n }, () => rolarUmDado());
 
-/** Duelo (pág. 13): agarrões, perseguições e disputas. Vence o maior; Karma ajuda. */
-export function Duelo({ ficha, atualizar, logar }: Props) {
-  const [meus, setMeus] = useState(1);
-  const [deles, setDeles] = useState(1);
-  const [r, setR] = useState<{ id: string; a: number[]; b: number[]; karma: number } | null>(null);
+interface Disputa {
+  id: string;
+  a: number[];
+  b: number[];
+  /** Com Estorvo vale o menor dado. */
+  estorvoA: boolean;
+  estorvoB: boolean;
+  karma: number;
+  poder: number;
+  karmaGanho?: boolean;
+}
 
+/** Quantos dados de cada lado; o negativo é Estorvo. */
+const LADOS = [
+  { saldo: -1, nome: "Estorvo" },
+  { saldo: 0, nome: "1" },
+  { saldo: 1, nome: "2" },
+  { saldo: 2, nome: "3" },
+];
+
+/** Duelo (págs. 13 e 55): agarrões, perseguições e disputas, com Trunfos e Estorvos. Vence o maior; Karma ajuda. */
+export function Duelo({ ficha, atualizar, logar, cenario, emCombate, rodada }: Props & { cenario: boolean; emCombate: boolean; rodada: Rodada }) {
+  const [meus, setMeus] = useState(0);
+  const [deles, setDeles] = useState(0);
+  const [r, setR] = useState<Disputa | null>(null);
   const [rolando, animar] = useRolando();
-  const total = (x: { a: number[]; karma: number }) => Math.min(6, Math.max(...x.a) + x.karma);
-  function mostrar(novo: { id: string; a: number[]; b: number[]; karma: number }) {
-    const fim = duelo(total(novo), Math.max(...novo.b));
+  const porFalha = efeitos(ficha).karmaPorFalha;
+
+  const natural = (x: Disputa) => x.a[indiceQueVale(x.a, x.estorvoA, x.poder)];
+  const total = (x: Disputa) => Math.min(6, natural(x) + x.karma);
+  const dele = (x: Disputa) => x.b[indiceQueVale(x.b, x.estorvoB)];
+  function mostrar(novo: Disputa) {
+    const fim = duelo(total(novo), dele(novo));
     setR(novo);
     logar(
       {
@@ -29,65 +54,85 @@ export function Duelo({ ficha, atualizar, logar }: Props) {
         dados: novo.a,
         contra: novo.b,
         desfecho: fim === "venceu" ? "sucesso" : fim === "perdeu" ? "falha" : "neutro",
-        texto: `Duelo ${total(novo)} × ${Math.max(...novo.b)}: ${fim === "venceu" ? "venceu!" : fim === "perdeu" ? "perdeu" : "empate, a disputa continua"}`,
+        texto: `Duelo ${total(novo)} × ${dele(novo)}: ${fim === "venceu" ? "venceu!" : fim === "perdeu" ? "perdeu" : "empate, a disputa continua"}`,
       },
       novo.id,
     );
   }
-  const falta = r ? Math.max(...r.b) + 1 - total(r) : 0;
-  const custo = r && Math.max(...r.a) !== 1 && falta > 0 && total(r) + falta <= 6 ? falta : null;
+  const aberto = r && !rolando && !r.karmaGanho && total(r) <= dele(r) ? r : null;
+  const falta = aberto ? dele(aberto) + 1 - total(aberto) : 0;
+  const custo = aberto && natural(aberto) !== 1 && total(aberto) + falta <= 6 ? falta : null;
+  const escolha = (valor: number, mudar: (n: number) => void) => LADOS.map((l) => (
+    <button key={l.saldo} className={valor === l.saldo ? "ativo" : ""} onClick={() => mudar(l.saldo)}>{l.nome}</button>
+  ));
 
   return (
     <div className="extra">
       <h4>🤼 Duelo</h4>
-      <small>Agarrões e disputas diretas: o maior dado vence.</small>
-      <div className="extra-linha">
-        Meus dados
-        {[1, 2, 3].map((n) => (
-          <button key={n} className={meus === n ? "ativo" : ""} onClick={() => setMeus(n)}>{n}</button>
-        ))}
-        Oponente
-        {[1, 2, 3].map((n) => (
-          <button key={n} className={deles === n ? "ativo" : ""} onClick={() => setDeles(n)}>{n}</button>
-        ))}
-      </div>
+      <small>Agarrões e disputas diretas: vence o maior. Mais dados é Trunfo; com Estorvo, vale o menor de 2.</small>
+      <div className="extra-linha">Meus dados {escolha(meus, setMeus)}</div>
+      <div className="extra-linha">Oponente {escolha(deles, setDeles)}</div>
       <button className="ficha-btn" onClick={() => {
           const id = crypto.randomUUID();
           animar(id);
-          mostrar({ id, a: rolar(meus), b: rolar(deles), karma: 0 });
+          mostrar({ id, a: jogarDados(meus).dados, b: jogarDados(deles).dados, estorvoA: meus < 0, estorvoB: deles < 0, karma: 0, poder: 0 });
         }}>
         🎲 Duelar
       </button>
       {r && rolando && <p>Rolando…</p>}
       {r && !rolando && (
         <p>
-          Você <b>{total(r)}</b> × <b>{Math.max(...r.b)}</b> oponente —{" "}
-          {{ venceu: "✅ você venceu!", perdeu: "❌ você perdeu", empate: "🤝 empate" }[duelo(total(r), Math.max(...r.b))]}
+          Você <b>{total(r)}</b> × <b>{dele(r)}</b> oponente —{" "}
+          {{ venceu: "✅ você venceu!", perdeu: "❌ você perdeu", empate: "🤝 empate" }[duelo(total(r), dele(r))]}
+          {r.karmaGanho && ` · +${porFalha} Karma`}
         </p>
       )}
-      {r && !rolando && total(r) <= Math.max(...r.b) && r.karma === 0 && ficha.dadosHeroicos > 0 && (
+      {aberto && aberto.karma === 0 && ficha.dadosHeroicos > 0 && (
         <button
           className="ficha-btn"
           onClick={() => {
-            const a = r.a.slice();
+            const a = aberto.a.slice();
             a[a.indexOf(Math.min(...a))] = rolarUmDado();
             atualizar((f) => ({ dadosHeroicos: f.dadosHeroicos - 1 }));
-            animar(r.id);
-            mostrar({ ...r, a });
+            animar(aberto.id);
+            mostrar({ ...aberto, a });
           }}
         >
           ✨ Dado Heroico: rolar de novo
         </button>
       )}
-      {r && !rolando && custo !== null && custo <= ficha.karma && (
+      {aberto && cenario && ficha.dadosPoder > 0 && (
+        <button
+          className="ficha-btn"
+          onClick={() => {
+            atualizar((f) => ({ dadosPoder: f.dadosPoder - 1 }));
+            animar(aberto.id);
+            mostrar({ ...aberto, a: [...aberto.a, rolarUmDado()], poder: aberto.poder + 1 });
+          }}
+        >
+          🔋 Dado de Poder: +1 dado
+        </button>
+      )}
+      {aberto && custo !== null && custo <= ficha.karma && (
         <button
           className="ficha-btn"
           onClick={() => {
             atualizar((f) => ({ karma: f.karma - custo }));
-            mostrar({ ...r, karma: r.karma + custo });
+            mostrar({ ...aberto, karma: aberto.karma + custo });
           }}
         >
           💠 Gastar {custo} e vencer
+        </button>
+      )}
+      {aberto && total(aberto) < dele(aberto) && livreNaRodada(ficha.karmaRodada, emCombate, rodada) && (
+        <button
+          className="ficha-btn"
+          onClick={() => {
+            atualizar((f) => ({ karma: f.karma + porFalha, ...(emCombate ? { karmaRodada: rodada.id } : {}) }));
+            setR({ ...aberto, karmaGanho: true });
+          }}
+        >
+          😅 Aceitar a derrota: +{porFalha} Karma
         </button>
       )}
     </div>

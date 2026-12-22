@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   INCLINACOES, TRILHAS, TRILHAS_MD, criticoDe, efeitos, faltamPorLista, inclinacaoRepetida,
-  inclinacaoPorId, montarFicha, quantasInclinacoes,
+  defesasDe, inclinacaoPorId, listasDe, montarFicha, mutacoesPendentes, quantasInclinacoes, semSobras,
 } from "./catalogo";
 import type { Escolhas } from "./catalogo";
 import { avaliar, golpesDeCritico, karmaQueFalta, rolar } from "./ezd6";
@@ -118,11 +118,11 @@ describe("tempo", () => {
 describe("colisão", () => {
   it("vencendo: dano e TM do alvo, com salvaguardas", () => {
     // duelo 5×2, dano médio (1D6) 2, TM 3 (falha: 1 Golpe), estruturais do leve (6): 6, 1, 1
-    const c = colidir("medio", "leve", false, false, faces(5, 2, 2, 3, 6, 1, 1));
+    const c = colidir("medio", "leve", 0, 0, faces(5, 2, 2, 3, 6, 1, 1));
     expect(c).toMatchObject({ resultado: "venceu", dano: 2, golpesAlvo: 2, golpesAtacante: 0, tmAtacante: null });
   });
   it("perdendo: só o atacante testa", () => {
-    const c = colidir("medio", "leve", false, false, faces(2, 5, 4));
+    const c = colidir("medio", "leve", 0, 0, faces(2, 5, 4));
     expect(c).toMatchObject({ resultado: "perdeu", dano: 0, golpesAlvo: 0, golpesAtacante: 0, tmAlvo: null });
   });
 });
@@ -159,4 +159,23 @@ describe("regras revistas", () => {
     expect(salvou({ dados: [2, 6], karma: 0, limiar: 5 })).toBe(true);
     expect(salvou({ dados: [2, 6], karma: 0, limiar: 5, estorvo: true })).toBe(false);
   });
+});
+
+describe("mutação ganha por inclinação", () => {
+  it("Efeito Colateral abre uma Mutação Física a mais", () => {
+    const e = { ...base, trilhaId: "cacador", inclinacoes: ["colateral"] };
+    expect(quantasInclinacoes(e, true)).toBe(5);
+    expect(listasDe("cacador", e.inclinacoes)).toContainEqual({ lista: "fisica", min: 1, max: 1 });
+    expect(faltamPorLista(e)).toEqual(["1 de Mutações Físicas"]);
+    expect(mutacoesPendentes(criar(e, true))).toEqual(["fisica"]);
+    expect(mutacoesPendentes(criar({ ...e, inclinacoes: ["colateral", "papo"] }, true))).toEqual([]);
+    expect(semSobras("cacador", ["papo", "acrobata"])).toEqual(["acrobata"]);
+  });
+  it("no Mutante soma ao mínimo da Trilha", () => {
+    expect(listasDe("mutante", ["colateral"])).toContainEqual({ lista: "fisica", min: 3 });
+  });
+});
+
+it("o mestre vê o que dificulta acertar a personagem", () => {
+  expect(defesasDe(criar({ especieId: "halfling", inclinacoes: ["fiel"] }))).toHaveLength(2);
 });

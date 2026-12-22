@@ -768,6 +768,9 @@ export interface Inimigo {
   /** Número que precisa tirar para acertar. */
   acerta: number;
   ataques: number;
+  saldo?: number;
+  dano?: number;
+  critico?: number;
 }
 
 const LOCAL_INIMIGOS = "ezd6-toolkit-inimigos";

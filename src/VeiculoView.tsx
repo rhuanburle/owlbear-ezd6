@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { jogarDados } from "./ezd6";
 import type { EntradaInfo } from "./obr";
 import {
   ORDEM_PORTE,
@@ -7,7 +8,6 @@ import {
   colidir,
   resultadoSUE,
   rolarColisao,
-  rolarUmDado,
   salvouEstrutural,
   textoColisao,
   textoSUE,
@@ -22,12 +22,22 @@ interface Props {
   logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "contra" | "desfecho">) => void;
 }
 
+function Saldo({ valor, mudar }: { valor: number; mudar: (n: number) => void }) {
+  return (
+    <select aria-label="Trunfo ou Estorvo" value={valor} onChange={(e) => mudar(Number(e.target.value))}>
+      <option value={0}>1 dado</option>
+      <option value={1}>Trunfo</option>
+      <option value={-1}>Estorvo</option>
+    </select>
+  );
+}
+
 /** Colisão entre dois veículos da lista: rola tudo e já aplica os Golpes. */
 function Batida({ veiculos, setVeiculos, logar }: Props) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
-  const [ta, setTa] = useState(false);
-  const [tb, setTb] = useState(false);
+  const [ta, setTa] = useState(0);
+  const [tb, setTb] = useState(0);
   const [res, setRes] = useState<{ c: Colisao; de: string; em: string } | null>(null);
   const va = veiculos.find((v) => v.id === a);
   const vb = veiculos.find((v) => v.id === b && v.id !== a);
@@ -65,11 +75,11 @@ function Batida({ veiculos, setVeiculos, logar }: Props) {
       <summary>💥 Colisão entre veículos</summary>
       <div className="mestre-linha">
         {escolha(a, setA, "Quem bate")}
-        <label><input type="checkbox" checked={ta} onChange={(e) => setTa(e.target.checked)} /> Trunfo</label>
+        <Saldo valor={ta} mudar={setTa} />
       </div>
       <div className="mestre-linha">
         {escolha(b, setB, "Em quem")}
-        <label><input type="checkbox" checked={tb} onChange={(e) => setTb(e.target.checked)} /> Trunfo</label>
+        <Saldo valor={tb} mudar={setTb} />
       </div>
       <button className="ficha-btn perigo" disabled={!va || !vb} onClick={bater}>💥 Bater! (aplica os Golpes)</button>
       {res && (
@@ -92,9 +102,9 @@ function Batida({ veiculos, setVeiculos, logar }: Props) {
 
 // Ação de veículo em andamento (mostrada sob o veículo correspondente).
 type Acao =
-  | { vid: string; tipo: "estrutural"; natural: number }
-  | { vid: string; tipo: "sue"; natural: number }
-  | { vid: string; tipo: "tm"; res: ResultadoTM; dif: number }
+  | { vid: string; tipo: "estrutural"; natural: number; dados: number[] }
+  | { vid: string; tipo: "sue"; natural: number; dados: number[] }
+  | { vid: string; tipo: "tm"; res: ResultadoTM; dif: number; dados: number[] }
   | { vid: string; tipo: "colisao"; dados: number[]; total: number };
 
 function novoId(): string {
@@ -108,6 +118,7 @@ function novoId(): string {
 export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
   const [acao, setAcao] = useState<Acao | null>(null);
   const [tmDif, setTmDif] = useState(3);
+  const [saldo, setSaldo] = useState(0);
 
   function editar(vid: string, patch: Partial<Veiculo>) {
     setVeiculos(veiculos.map((v) => (v.id === vid ? { ...v, ...patch } : v)));
@@ -122,13 +133,13 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
     const quem = v.nome || "Veículo";
     if (a.tipo === "estrutural") {
       const ok = salvouEstrutural(a.natural, v.porte);
-      logar({ icone: "🚗", dados: [a.natural], desfecho: ok ? "sucesso" : "falha", texto: `${quem}: Salvaguarda Estrutural ${ok ? "evitou o Golpe" : "falhou"}` });
+      logar({ icone: "🚗", dados: a.dados, desfecho: ok ? "sucesso" : "falha", texto: `${quem}: Salvaguarda Estrutural ${ok ? "evitou o Golpe" : "falhou"}` });
     } else if (a.tipo === "sue") {
       const r = resultadoSUE(a.natural);
-      logar({ icone: "🚗", dados: [a.natural], desfecho: r === "derrapa" ? "sucesso" : "falha", texto: `${quem}: ${{ explode: "explode!", colide: "capota e pega fogo", derrapa: "derrapa e para" }[r]}` });
+      logar({ icone: "🚗", dados: a.dados, desfecho: r === "derrapa" ? "sucesso" : "falha", texto: `${quem}: ${{ explode: "explode!", colide: "capota e pega fogo", derrapa: "derrapa e para" }[r]}` });
     } else if (a.tipo === "tm") {
       logar({
-        icone: "🚗", dados: [a.res.natural], desfecho: a.res.sucesso ? "sucesso" : "falha",
+        icone: "🚗", dados: a.dados, desfecho: a.res.sucesso ? "sucesso" : "falha",
         texto: `${quem}: manobra ${a.dif}+ ${a.res.sucesso ? "deu certo" : `falhou, ${a.res.golpes} Golpe${a.res.golpes > 1 ? "s" : ""}`}`,
       });
     } else logar({ icone: "🚗", dados: a.dados, desfecho: "neutro", texto: `${quem}: ${a.total} Golpe${a.total > 1 ? "s" : ""} de colisão` });
@@ -205,16 +216,16 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
             </div>
 
             <div className="veh-acoes">
-              <button onClick={() => rolarAcao({ vid: v.id, tipo: "estrutural", natural: rolarUmDado() }, v)}>
+              <button onClick={() => rolarAcao({ vid: v.id, tipo: "estrutural", ...jogarDados(saldo) }, v)}>
                 🛡️ Salvaguarda Estrutural
               </button>
-              <button onClick={() => rolarAcao({ vid: v.id, tipo: "sue", natural: rolarUmDado() }, v)}>
+              <button onClick={() => rolarAcao({ vid: v.id, tipo: "sue", ...jogarDados(saldo) }, v)}>
                 🎲 SUE (último esforço)
               </button>
               <button
                 onClick={() => {
-                  const natural = rolarUmDado();
-                  rolarAcao({ vid: v.id, tipo: "tm", res: avaliarTM(natural, tmDif), dif: tmDif }, v);
+                  const { dados, natural } = jogarDados(saldo);
+                  rolarAcao({ vid: v.id, tipo: "tm", res: avaliarTM(natural, tmDif), dif: tmDif, dados }, v);
                 }}
               >
                 🔧 Teste de Manobra
@@ -225,6 +236,7 @@ export default function VeiculoView({ veiculos, setVeiculos, logar }: Props) {
             </div>
 
             <div className="veh-tm-dif">
+              <Saldo valor={saldo} mudar={setSaldo} />
               <span>Dificuldade da manobra:</span>
               <div className="veh-mini-stepper">
                 <button onClick={() => setTmDif(Math.max(2, tmDif - 1))}>−</button>

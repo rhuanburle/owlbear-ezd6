@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
-import { ACOES, acaoPorId } from "./catalogo";
+import { ACOES, acaoPorId, defesasDe } from "./catalogo";
 import type { AcaoId } from "./catalogo";
-import { DIFICULDADES, rolarUmDado } from "./ezd6";
-import type { Difficulty, Rodada } from "./ezd6";
+import { DIFICULDADES, atacarComInimigo } from "./ezd6";
+import type { AtaqueInimigo, Difficulty, Rodada } from "./ezd6";
 import { DadosVilania, DesafioDados } from "./FerramentasMD";
 import type { Ficha } from "./ficha";
 import MesaView from "./MesaView";
@@ -24,7 +24,7 @@ interface Props {
   logar: (e: Pick<EntradaInfo, "icone" | "texto" | "dados" | "desfecho">, id?: string) => void;
 }
 
-const MODELOS: { nome: string; golpes: number; acerta: number; ataques: number }[] = [
+const MODELOS: ({ nome: string; golpes: number } & AtaqueInimigo)[] = [
   { nome: "Lacaio", golpes: 1, acerta: 4, ataques: 1 },
   { nome: "Inimigo", golpes: 2, acerta: 3, ataques: 1 },
   { nome: "Elite", golpes: 3, acerta: 3, ataques: 2 },
@@ -35,8 +35,8 @@ const MODELOS: { nome: string; golpes: number; acerta: number; ataques: number }
 const MODELOS_MD: typeof MODELOS = [
   { nome: "Pivete", golpes: 1, acerta: 3, ataques: 1 },
   { nome: "Meliante", golpes: 2, acerta: 3, ataques: 1 },
-  { nome: "Matador", golpes: 3, acerta: 3, ataques: 1 },
-  { nome: "Chefão", golpes: 5, acerta: 3, ataques: 1 },
+  { nome: "Matador", golpes: 3, acerta: 3, ataques: 1, saldo: 1 },
+  { nome: "Chefão", golpes: 5, acerta: 3, ataques: 1, saldo: 1 },
 ];
 
 function PedirTeste({ pedido, jogadores, mostrarErro }: { pedido: Pedido | null; jogadores: FichaSalva[]; mostrarErro: Props["mostrarErro"] }) {
@@ -82,19 +82,7 @@ function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jog
 
   /** Rola todos os ataques; cada 6 é crítico e continua somando Golpes. */
   function atacar(i: Inimigo) {
-    const dados: number[] = [];
-    let golpes = 0;
-    for (let k = 0; k < i.ataques; k++) {
-      let d = rolarUmDado();
-      dados.push(d);
-      if (d === 1 || d < i.acerta) continue;
-      golpes++;
-      while (d === 6) {
-        d = rolarUmDado();
-        dados.push(d);
-        if (d === 6) golpes++;
-      }
-    }
+    const { dados, golpes } = atacarComInimigo(i);
     setAtaque({ id: i.id, dados, golpes });
     enviarRolagem(
       {
@@ -120,7 +108,7 @@ function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jog
           <button key={m.nome} className="ficha-btn"
             onClick={() => {
               const n = lista.filter((i) => i.nome.startsWith(m.nome)).length + 1;
-              salvar([...lista, { id: crypto.randomUUID(), nome: `${m.nome} ${n}`, golpes: m.golpes, golpesMax: m.golpes, acerta: m.acerta, ataques: m.ataques }]);
+              salvar([...lista, { ...m, id: crypto.randomUUID(), nome: `${m.nome} ${n}`, golpesMax: m.golpes }]);
             }}>
             + {m.nome}
           </button>
@@ -146,6 +134,20 @@ function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jog
             <select aria-label="Ataques" value={i.ataques} onChange={(e) => editar(i.id, { ataques: Number(e.target.value) })}>
               {[1, 2, 3, 4, 5].map((x) => <option key={x} value={x}>{x} ataque{x > 1 ? "s" : ""}</option>)}
             </select>
+            <select aria-label="Dados do ataque" value={i.saldo ?? 0} onChange={(e) => editar(i.id, { saldo: Number(e.target.value) })}>
+              <option value={0}>1 dado</option>
+              <option value={1}>Trunfo</option>
+              <option value={2}>2 Trunfos</option>
+              <option value={-1}>Estorvo</option>
+            </select>
+            <select aria-label="Golpes por acerto" value={i.dano ?? 1} onChange={(e) => editar(i.id, { dano: Number(e.target.value) })}>
+              {[1, 2, 3, 4, 5].map((x) => <option key={x} value={x}>{x} Golpe{x > 1 ? "s" : ""}</option>)}
+            </select>
+            <select aria-label="Crítico" value={i.critico ?? 6} onChange={(e) => editar(i.id, { critico: Number(e.target.value) })}>
+              <option value={6}>crítico no 6</option>
+              <option value={5}>crítico 5+</option>
+              <option value={0}>sem crítico</option>
+            </select>
             <button className="ficha-btn ativo" disabled={i.golpes <= 0} onClick={() => atacar(i)}>⚔️ Atacar</button>
           </div>
           {ataque?.id === i.id && (
@@ -159,6 +161,9 @@ function Inimigos({ jogador, jogadores, cenario, mostrarErro }: Pick<Props, "jog
                   )}
                 </Fragment>
               ))}
+              {ataque.golpes > 0 && jogadores.flatMap((j) => defesasDe(j.ficha).map((d) => (
+                <small key={`${j.chave}${d}`}>🛡️ {j.ficha.nome}: {d}</small>
+              )))}
             </div>
           )}
         </div>

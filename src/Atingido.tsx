@@ -210,7 +210,11 @@ export default function Atingido({ ficha, atualizar, cenario, emCombate, rodada,
         return;
       case "queimando":
         if (ok) atualizar({ queimando: false });
-        else if (cenario) return aplicarGolpes(1, dados);
+        else if (cenario && ficha.barreira) {
+          atualizar({ barreira: false });
+          logar({ icone: "🔥", dados, desfecho: "neutro", texto: "A barreira absorveu o Golpe, mas o efeito continua" }, f.id);
+          break;
+        } else if (cenario) return aplicarGolpes(1, dados);
         logar({ icone: "🔥", dados, desfecho: ok ? "sucesso" : "falha", texto: ok ? "Livrou-se do fogo ou veneno" : "Continua sofrendo no próximo turno" }, f.id);
         break;
       case "morteCerta":

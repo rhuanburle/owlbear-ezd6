@@ -1,7 +1,7 @@
 // Modelo e regras de Veículos do cenário "Mundo Devastado" (suplemento, págs. 55–66).
 // Puro, sem UI/OBR — testável isoladamente, como ezd6.ts.
 
-import { duelo, rolarUmDado } from "./ezd6";
+import { duelo, jogarDados } from "./ezd6";
 import type { RNG } from "./ezd6";
 
 export type Porte = "leve" | "medio" | "pesado" | "superpesado";
@@ -135,25 +135,26 @@ export interface Colisao {
  * Colisão proposital (pág. 60): duelo entre os motoristas. Vencendo, o atacante
  * causa Dano de Colisão e o alvo faz TM 4+; no empate, ambos fazem TM 4+;
  * perdendo, só o atacante faz. Cada Golpe tem direito à Salvaguarda Estrutural.
+ * O saldo é o Trunfo (1) ou Estorvo (-1) de cada motorista.
  */
 export function colidir(
   atacante: Porte,
   alvo: Porte,
-  trunfoAtacante = false,
-  trunfoAlvo = false,
+  saldoAtacante = 0,
+  saldoAlvo = 0,
   rng: RNG = Math.random,
 ): Colisao {
   const d6 = () => Math.floor(rng() * 6) + 1;
-  const jogar = (trunfo: boolean) => (trunfo ? Math.max(d6(), d6()) : d6());
+  const jogar = (saldo: number) => jogarDados(saldo, rng).natural;
   const passam = (n: number, p: Porte) =>
     Array.from({ length: n }, d6).filter((x) => !salvouEstrutural(x, p)).length;
 
-  const a = jogar(trunfoAtacante);
-  const b = jogar(trunfoAlvo);
+  const a = jogar(saldoAtacante);
+  const b = jogar(saldoAlvo);
   const resultado = duelo(a, b);
   const dano = resultado === "venceu" ? rolarColisao(atacante, rng).total : 0;
-  const tmAtacante = resultado !== "venceu" ? avaliarTM(jogar(trunfoAtacante), 4, rng) : null;
-  const tmAlvo = resultado !== "perdeu" ? avaliarTM(jogar(trunfoAlvo), 4, rng) : null;
+  const tmAtacante = resultado !== "venceu" ? avaliarTM(jogar(saldoAtacante), 4, rng) : null;
+  const tmAlvo = resultado !== "perdeu" ? avaliarTM(jogar(saldoAlvo), 4, rng) : null;
   return {
     duelo: { atacante: a, alvo: b },
     resultado,
@@ -164,6 +165,3 @@ export function colidir(
     golpesAlvo: passam(dano + (tmAlvo?.golpes ?? 0), alvo),
   };
 }
-
-// Reexporta para as views não precisarem importar de dois módulos.
-export { rolarUmDado };

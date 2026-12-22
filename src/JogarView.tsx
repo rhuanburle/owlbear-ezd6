@@ -274,7 +274,11 @@ export default function JogarView({
     }));
     // As habilidades de dado são uma jogada comum: aceitam Karma e Dado Heroico (págs. 7–8).
     if (h.efeito === "rolar") {
-      const r = rolar({ alvo: (h.alvo ?? alvo) as Difficulty, trunfos: 0, estorvos: ligados.filter((m) => m.estorvo).length });
+      // Escapar não sofre o Estorvo do próprio agarrão (pág. 55).
+      const estorvosDela = ligados.filter((m) => m.estorvo && !(h.id === "liso" && m.chave === "agarrado")).length;
+      const comTrunfo = (h.id === "felino" && fx.milagrosa2) ||
+        (h.id === "dedos" && temOpcao(ficha, "cleptomania") && temOpcao(ficha, "sorrateiro")); // MD pág. 28
+      const r = rolar({ alvo: (h.alvo ?? alvo) as Difficulty, trunfos: comTrunfo ? 1 : 0, estorvos: estorvosDela });
       lancar({ rolagem: r, combate: false, titulo: h.nome });
     } else logar({ icone: "⭐", dados: [], desfecho: "neutro", texto: h.efeito === "karmaContra" ? `${h.nome}: −1 em um dado do mestre` : h.nome });
   }
@@ -433,6 +437,9 @@ export default function JogarView({
           <div className="desfecho-texto">
             {rolando ? "Rolando…" : textoDesfecho(av.desfecho, minha.rolagem.umNatural, minha.combate)}
           </div>
+          {!rolando && cenario && acaoPorId(minha.acao)?.ataque && minha.rolagem.dados.every((d) => d === 1) && (
+            <div className="detalhe">🔧 Arma Remendada? Ela emperra (de fogo) ou quebra (as outras).</div>
+          )}
           {!rolando && minha.karma > 0 && (
             <div className="detalhe">
               {minha.rolagem.natural} + {minha.karma} Karma = {av.valorFinal}
@@ -574,7 +581,7 @@ export default function JogarView({
               </button>
             </>
           )}
-          <Duelo ficha={ficha} atualizar={atualizar} logar={logar} />
+          <Duelo ficha={ficha} atualizar={atualizar} logar={logar} cenario={cenario} emCombate={emCombate} rodada={rodada} />
           {cenario && <Granada ficha={ficha} atualizar={atualizar} logar={logar} />}
         </details>
       )}
