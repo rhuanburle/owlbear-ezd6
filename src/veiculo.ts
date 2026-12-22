@@ -1,7 +1,7 @@
 // Modelo e regras de Veículos do cenário "Mundo Devastado" (suplemento, págs. 55–66).
 // Puro, sem UI/OBR — testável isoladamente, como ezd6.ts.
 
-import { rolarUmDado } from "./ezd6";
+import { duelo, rolarUmDado } from "./ezd6";
 import type { RNG } from "./ezd6";
 
 export type Porte = "leve" | "medio" | "pesado" | "superpesado";
@@ -117,6 +117,52 @@ export function avaliarTM(natural: number, dificuldade: number, rng: RNG = Math.
   let golpes = 0;
   if (!sucesso) golpes = critico ? Math.floor(rng() * 3) + 1 : 1; // falha crítica: 1D3
   return { natural, sucesso, golpes, critico };
+}
+
+export interface Colisao {
+  duelo: { atacante: number; alvo: number };
+  resultado: "venceu" | "empate" | "perdeu";
+  /** Dano de Colisão no alvo (só se o atacante venceu). */
+  dano: number;
+  tmAtacante: ResultadoTM | null;
+  tmAlvo: ResultadoTM | null;
+  /** Golpes de cada um, já descontadas as Salvaguardas Estruturais. */
+  golpesAtacante: number;
+  golpesAlvo: number;
+}
+
+/**
+ * Colisão proposital (pág. 60): duelo entre os motoristas. Vencendo, o atacante
+ * causa Dano de Colisão e o alvo faz TM 4+; no empate, ambos fazem TM 4+;
+ * perdendo, só o atacante faz. Cada Golpe tem direito à Salvaguarda Estrutural.
+ */
+export function colidir(
+  atacante: Porte,
+  alvo: Porte,
+  trunfoAtacante = false,
+  trunfoAlvo = false,
+  rng: RNG = Math.random,
+): Colisao {
+  const d6 = () => Math.floor(rng() * 6) + 1;
+  const jogar = (trunfo: boolean) => (trunfo ? Math.max(d6(), d6()) : d6());
+  const passam = (n: number, p: Porte) =>
+    Array.from({ length: n }, d6).filter((x) => !salvouEstrutural(x, p)).length;
+
+  const a = jogar(trunfoAtacante);
+  const b = jogar(trunfoAlvo);
+  const resultado = duelo(a, b);
+  const dano = resultado === "venceu" ? rolarColisao(atacante, rng).total : 0;
+  const tmAtacante = resultado !== "venceu" ? avaliarTM(jogar(trunfoAtacante), 4, rng) : null;
+  const tmAlvo = resultado !== "perdeu" ? avaliarTM(jogar(trunfoAlvo), 4, rng) : null;
+  return {
+    duelo: { atacante: a, alvo: b },
+    resultado,
+    dano,
+    tmAtacante,
+    tmAlvo,
+    golpesAtacante: passam(tmAtacante?.golpes ?? 0, atacante),
+    golpesAlvo: passam(dano + (tmAlvo?.golpes ?? 0), alvo),
+  };
 }
 
 // Reexporta para as views não precisarem importar de dois módulos.

@@ -56,6 +56,43 @@ export interface Ficha {
   karmaRodada: number;
   /** Id da rodada de combate em que já usou o escudo (1 por rodada, MD pág. 7). */
   escudoRodada: number;
+
+  // Escolhas reconhecidas pelo app (ids de catalogo.ts; listas separadas por vírgula,
+  // para cada campo continuar comparável com ===). Vazias numa ficha feita à mão.
+  trilhaId: string;
+  especieId: string;
+  inclIds: string;
+  traquejo: string;
+  /** Ações com Trunfo por treinamento, além das opções acima. */
+  trunfosExtras: string;
+  /** Como está lutando: "", "escudo", "duas-armas" ou "duas-maos". */
+  estilo: string;
+
+  /** Limiar da salvaguarda milagrosa (evasiva, no Mundo Devastado). */
+  milagrosa: number;
+  /** Com quanto Karma e quantos Dados Heroicos começa cada sessão. */
+  karmaSessao: number;
+  heroicosSessao: number;
+  /** Habilidades já usadas neste dia, cena, sessão ou rodada (ver sessao.ts). */
+  usos: string;
+
+  // Condições
+  /** Em chamas, envenenado ou com ácido: Estorvo e 1 Golpe por turno até salvar (pág. 50). */
+  queimando: boolean;
+  /** Agarrado: Estorvo em tudo que não seja escapar (pág. 13). */
+  agarrado: boolean;
+  /** Barreira Mística / Escudo Mental: absorve o próximo Golpe. */
+  barreira: boolean;
+  /** Mantendo um feitiço; quebra ao sofrer um Golpe (pág. 16). */
+  ancorado: boolean;
+
+  /** Golpes que o mestre mandou e ainda não foram resolvidos. */
+  golpesRecebidos: number;
+  /** Id do último pedido de teste do mestre que já respondeu. */
+  pedidoFeito: string;
+  /** Experiência disponível e dias sem comer (Mundo Devastado). */
+  xp: number;
+  diasSemComida: number;
 }
 
 export const PADROES_VIDA = ["Miserável", "Pobre", "Estável", "Rico", "Nobre", "Realeza"];
@@ -91,6 +128,24 @@ export const FICHA_PADRAO: Ficha = {
   suprimentosMax: 5,
   karmaRodada: -1,
   escudoRodada: -1,
+  trilhaId: "",
+  especieId: "",
+  inclIds: "",
+  traquejo: "",
+  trunfosExtras: "",
+  estilo: "",
+  milagrosa: 6,
+  karmaSessao: 3,
+  heroicosSessao: 1,
+  usos: "",
+  queimando: false,
+  agarrado: false,
+  barreira: false,
+  ancorado: false,
+  golpesRecebidos: 0,
+  pedidoFeito: "",
+  xp: 0,
+  diasSemComida: 0,
 };
 
 /** Garante que um objeto vindo do storage tenha todos os campos (retrocompat). */

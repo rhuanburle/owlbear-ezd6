@@ -40,6 +40,8 @@ export interface Rolagem {
   alvo: Difficulty;
   /** True quando o dado natural é 1 (falha garantida; Karma não altera, só o Dado Heroico). */
   umNatural: boolean;
+  /** Menor valor que é crítico (padrão 6; Golpes Brutais do Guerreiro, 5). */
+  criticoEm?: number;
 }
 
 export type RNG = () => number; // retorna [0, 1)
@@ -96,7 +98,7 @@ export function avaliar(r: Rolagem, karma: number): Avaliacao {
 
   let desfecho: Desfecho;
   if (r.umNatural) desfecho = "falha";
-  else if (valorFinal >= 6) desfecho = "critico";
+  else if (valorFinal >= 6 || (valorFinal >= (r.criticoEm ?? 6) && valorFinal >= r.alvo)) desfecho = "critico";
   else if (valorFinal >= r.alvo) desfecho = "sucesso";
   else desfecho = "falha";
 
@@ -118,19 +120,34 @@ export const valorCritico = (d: DadoCritico): number =>
   Math.min(6, d.natural + Math.max(0, Math.floor(d.karma)));
 
 /** Golpes = 1 (do 6 original) + 1 por cada dado de confirmação que chegou a 6. */
-export function golpesDeCritico(criticos: DadoCritico[]): number {
+export function golpesDeCritico(criticos: DadoCritico[], criticoEm = 6): number {
   let seises = 0;
   for (const d of criticos) {
-    if (valorCritico(d) >= 6) seises++;
+    if (valorCritico(d) >= criticoEm) seises++;
     else break;
   }
   return 1 + seises;
 }
 
 /** A confirmação ainda pode continuar? (vazia, ou o último dado chegou a 6.) */
-export function critAberto(criticos: DadoCritico[]): boolean {
+export function critAberto(criticos: DadoCritico[], criticoEm = 6): boolean {
   if (criticos.length === 0) return true;
-  return valorCritico(criticos[criticos.length - 1]) >= 6;
+  return valorCritico(criticos[criticos.length - 1]) >= criticoEm;
+}
+
+/** Karma que falta para acertar e para chegar ao crítico (null: não precisa ou não adianta). */
+export function karmaQueFalta(r: Rolagem, karma: number): { sucesso: number | null; critico: number | null } {
+  const { desfecho, valorFinal } = avaliar(r, karma);
+  if (r.umNatural || desfecho === "critico") return { sucesso: null, critico: null };
+  return {
+    sucesso: desfecho === "falha" ? r.alvo - valorFinal : null,
+    critico: Math.max(r.criticoEm ?? 6, r.alvo) - valorFinal,
+  };
+}
+
+/** Duelo (pág. 13): vence o maior; empate continua a disputa. */
+export function duelo(meu: number, deles: number): "venceu" | "empate" | "perdeu" {
+  return meu > deles ? "venceu" : meu === deles ? "empate" : "perdeu";
 }
 
 export function textoDesfecho(desfecho: Desfecho, umNatural: boolean, emCombate = false): string {
