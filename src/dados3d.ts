@@ -222,11 +222,11 @@ export function criarMesa(raiz: HTMLElement, aoAssentar: (id: string) => void, a
     const mx = w / px / 2;
     const mz = h / px / 2;
     // O painel do EZD6 abre à esquerda e fica por cima: os dados caem ao lado dele ou,
-    // em tela estreita, embaixo.
+    // em tela estreita, embaixo. À direita fica a barra de ferramentas do Owlbear.
     const estreita = w < 640;
-    const esquerda = estreita ? 0.8 : Math.min(460, w - 230) / px;
+    const esquerda = estreita ? 0.8 : Math.min(460, w - 330) / px;
     const z1 = mz - 2.2;
-    zona = { x0: -mx + esquerda, x1: mx - (estreita ? 0.8 : 1.2), z0: estreita ? Math.max(-mz + 1.5, z1 - 3.2) : -mz + 1.5, z1, topo: -mz + 1.5 };
+    zona = { x0: -mx + esquerda, x1: mx - (estreita ? 0.8 : Math.max(1.2, 150 / px)), z0: estreita ? Math.max(-mz + 1.5, z1 - 3.2) : -mz + 1.5, z1, topo: -mz + 1.5 };
   }
   medir();
   addEventListener("resize", medir);
