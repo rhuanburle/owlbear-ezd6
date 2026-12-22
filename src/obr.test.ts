@@ -2,13 +2,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { FICHA_PADRAO } from "./ficha";
 
 // Sala falsa: getMetadata/setMetadata assíncronos, com merge no topo, como no Owlbear.
-const sala = vi.hoisted(() => ({ md: {} as Record<string, unknown> }));
+// `atrasada` simula outro computador, cuja cópia da sala ainda não recebeu a última mudança.
+const sala = vi.hoisted(() => ({ md: {} as Record<string, unknown>, atrasada: null as Record<string, unknown> | null }));
 vi.mock("@owlbear-rodeo/sdk", () => ({
   default: {
     isAvailable: true,
     room: {
       id: "sala1",
-      getMetadata: async () => structuredClone(sala.md),
+      getMetadata: async () => structuredClone(sala.atrasada ?? sala.md),
       setMetadata: async (u: Record<string, unknown>) => {
         sala.md = JSON.parse(JSON.stringify({ ...sala.md, ...u }));
       },
@@ -25,6 +26,7 @@ const obr = await import("./obr");
 
 beforeEach(() => {
   sala.md = {};
+  sala.atrasada = null;
   local.clear();
 });
 
@@ -66,8 +68,10 @@ it("em outro aparelho, o jogador reassume a própria ficha", async () => {
 
 it("remover ficha libera o espaço", async () => {
   await obr.salvarFicha({ nome: "Eve" }, { ...FICHA_PADRAO, nome: "Eve" });
+  await obr.salvarFichaDe(obr.chaveFicha(), { karma: 9 });
   await obr.removerFicha(obr.chaveFicha());
   expect(await obr.obterTodasFichas()).toEqual([]);
+  expect(sala.md).toEqual({});
 });
 
 it("golpe do mestre chega à ficha sem desfazer o que o jogador mudou", async () => {
@@ -89,4 +93,16 @@ it("passar o tempo muda todas as fichas e preserva o resto", async () => {
   const fichas = (await obr.obterTodasFichas()).map((x) => [x.ficha.nome, x.ficha.karma]);
   expect(fichas.sort()).toEqual([["Bia", FICHA_PADRAO.karma + 1], ["Eve", FICHA_PADRAO.karma + 1]]);
   expect(sala.md.outraExtensao).toBe(1);
+});
+
+it("em computadores diferentes, a cópia atrasada de um não apaga a mudança do outro", async () => {
+  const eve = { ...FICHA_PADRAO, nome: "Eve" };
+  await obr.salvarFicha({ nome: "Eve" }, eve);
+  const antes = structuredClone(sala.md);
+  await obr.salvarFichaDe(obr.chaveFicha(), { karma: 5 }); // mestre
+  sala.atrasada = antes; // o jogador ainda não viu o Karma novo
+  await obr.salvarFicha({ vidaAtual: 1 }, { ...eve, vidaAtual: 1 });
+  await obr.salvarFicha({ armas: "arco" }, { ...eve, armas: "arco" });
+  sala.atrasada = null;
+  expect(await obr.obterFicha()).toMatchObject({ nome: "Eve", karma: 5, vidaAtual: 1, armas: "arco" });
 });

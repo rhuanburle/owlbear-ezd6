@@ -67,3 +67,4 @@
 .inimigo input { flex: 1; min-width: 0; }
 .inimigo.fora { opacity: 0.5; }
 .jogar > .rolar { padding: 9px; font-size: 18px; position: sticky; bottom: 8px; z-index: 2; }
+.inimigo .mestre-linha:first-child > button { flex: 0 0 38px; }

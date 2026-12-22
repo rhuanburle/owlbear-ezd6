@@ -110,7 +110,7 @@ export default function App() {
     });
     // Fechar o painel não pode perder a última edição.
     const aoFechar = () => {
-      if (temPendencia()) salvarFichaAoFechar(fichaRef.current);
+      if (temPendencia()) salvarFichaAoFechar({ ...emVooRef.current, ...pendenteRef.current.patch }, fichaRef.current);
     };
     window.addEventListener("pagehide", aoFechar);
     cancelamentos.push(() => window.removeEventListener("pagehide", aoFechar));

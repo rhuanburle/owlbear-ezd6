@@ -357,9 +357,12 @@ export function aoMudarVeiculos(cb: (lista: Veiculo[]) => void): () => void {
 // ---------- Ficha de personagem ----------
 // Guardada no metadata da SALA, sob uma chave por dono. O dono é um id salvo no
 // navegador; quem trocar de aparelho pode reassumir a própria ficha (`assumirFicha`).
-// Jogador e mestre editam a mesma ficha, então gravamos só os CAMPOS alterados
-// por cima do que está na sala, em vez de sobrescrever a ficha inteira.
+// O que mestre e jogador mexem ao mesmo tempo (CAMPOS_VIVOS) tem chave própria: a
+// cópia da sala em cada computador pode estar atrasada, e regravar a ficha inteira
+// apagaria a mudança do outro. Os demais campos são gravados por cima da ficha.
 const CHAVE_FICHA_PREFIXO = "com.ezd6.toolkit/ficha:";
+const CHAVE_VIVO_PREFIXO = "com.ezd6.toolkit/v:";
+const CAMPOS_VIVOS = ["vidaAtual", "karma", "dadosHeroicos", "dadosPoder", "golpesRecebidos", "pedidoFeito"] as const;
 const LOCAL_FICHA = "ezd6-toolkit-ficha";
 const LOCAL_OWNER = "ezd6-toolkit-owner";
 const LOCAL_PENDENTE = "ezd6-toolkit-pendente";
@@ -427,20 +430,41 @@ function enfileirar<T>(tarefa: () => Promise<T>): Promise<T> {
   return p;
 }
 
+const chaveViva = (chave: string, campo: string) =>
+  `${CHAVE_VIVO_PREFIXO}${chave.slice(CHAVE_FICHA_PREFIXO.length)}:${campo}`;
+
+/** A ficha guardada sob esta chave, com os campos vivos por cima; null se não existir. */
+function fichaDe(md: Record<string, unknown>, chave: string): Ficha | null {
+  if (!md[chave]) return null;
+  const vivos = CAMPOS_VIVOS.map((c) => [c, md[chaveViva(chave, c)]]).filter(([, v]) => v !== undefined);
+  return { ...normalizarFicha(md[chave]), ...Object.fromEntries(vivos) };
+}
+
+/** O que gravar na sala para mudar estes campos: os vivos em separado, o resto na ficha. */
+function mudancas(chave: string, patch: Partial<Ficha>, base: unknown): Record<string, unknown> {
+  const update: Record<string, unknown> = {};
+  const resto: Record<string, unknown> = { ...patch };
+  for (const c of CAMPOS_VIVOS) {
+    if (patch[c] !== undefined) update[chaveViva(chave, c)] = patch[c];
+    delete resto[c];
+  }
+  if (Object.keys(resto).length > 0) update[chave] = compactarFicha({ ...normalizarFicha(base), ...resto });
+  return update;
+}
+
 function gravarCampos(chave: string, patch: Partial<Ficha>, seAusente: Ficha | null): Promise<void> {
   return enfileirar(async () => {
     const naSala = (await OBR.room.getMetadata())[chave];
-    const base = naSala ? normalizarFicha(naSala) : seAusente;
-    if (!base) return; // a ficha foi removida da sala
-    await gravarNaSala({ [chave]: compactarFicha({ ...base, ...patch }) });
+    if (naSala) await gravarNaSala(mudancas(chave, patch, naSala));
+    else if (seAusente) await gravarNaSala({ [chave]: compactarFicha({ ...seAusente, ...patch }) });
+    // sem nenhum dos dois, a ficha foi removida da sala
   });
 }
 
 export async function obterFicha(): Promise<Ficha> {
   if (dentroDoOwlbear) {
-    const naSala = (await OBR.room.getMetadata())[chaveFicha()];
-    if (naSala) {
-      const f = normalizarFicha(naSala);
+    const f = fichaDe(await OBR.room.getMetadata(), chaveFicha());
+    if (f) {
       const p = lerLocal(chavePendente()) as Pendente | null;
       if (!p) return f;
       const patch = recuperarPendente(f, p);
@@ -459,9 +483,9 @@ export async function salvarFicha(patch: Partial<Ficha>, completa: Ficha): Promi
 }
 
 /** Última chance ao fechar o painel: não há tempo para ler a sala antes de gravar. */
-export function salvarFichaAoFechar(completa: Ficha): void {
+export function salvarFichaAoFechar(patch: Partial<Ficha>, completa: Ficha): void {
   if (!dentroDoOwlbear) return;
-  OBR.room.setMetadata({ [chaveFicha()]: compactarFicha(completa) }).catch(() => {});
+  OBR.room.setMetadata(mudancas(chaveFicha(), patch, completa)).catch(() => {});
 }
 
 /** Passa a usar outra ficha desta sala; sem chave, começa uma em branco. */
@@ -479,7 +503,7 @@ export interface FichaSalva {
 function fichasDeMetadata(md: Record<string, unknown>): FichaSalva[] {
   return Object.keys(md)
     .filter((k) => k.startsWith(CHAVE_FICHA_PREFIXO) && md[k])
-    .map((k) => ({ chave: k, ficha: normalizarFicha(md[k]) }));
+    .map((k) => ({ chave: k, ficha: fichaDe(md, k)! }));
 }
 
 /** Todas as fichas salvas na sala (para o mestre ver os jogadores). */
@@ -506,27 +530,29 @@ export async function salvarFichaDe(chave: string, patch: Partial<Ficha>): Promi
 export async function alterarTodasFichas(mudar: (f: Ficha) => Partial<Ficha>): Promise<void> {
   if (!dentroDoOwlbear) return;
   await enfileirar(async () => {
-    const fichas = fichasDeMetadata(await OBR.room.getMetadata());
-    if (fichas.length === 0) return;
-    await gravarNaSala(
-      Object.fromEntries(
-        fichas.map(({ chave, ficha }) => [chave, compactarFicha({ ...ficha, ...mudar(ficha) })]),
-      ),
-    );
+    const md = await OBR.room.getMetadata();
+    const updates = fichasDeMetadata(md).map(({ chave, ficha }) => {
+      const patch = Object.entries(mudar(ficha)).filter(([k, v]) => v !== ficha[k as keyof Ficha]);
+      return mudancas(chave, Object.fromEntries(patch), md[chave]);
+    });
+    const update = Object.assign({}, ...updates) as Record<string, unknown>;
+    if (Object.keys(update).length > 0) await gravarNaSala(update);
   });
 }
 
 /** Remove uma ficha da sala (fichas antigas ocupam o espaço limitado). */
 export async function removerFicha(chave: string): Promise<void> {
-  if (dentroDoOwlbear) await enfileirar(() => OBR.room.setMetadata({ [chave]: undefined }));
+  if (!dentroDoOwlbear) return;
+  const chaves = [chave, ...CAMPOS_VIVOS.map((c) => chaveViva(chave, c))];
+  await enfileirar(() => OBR.room.setMetadata(Object.fromEntries(chaves.map((k) => [k, undefined]))));
 }
 
 /** Observa mudanças na MINHA própria ficha na sala (ex.: o mestre me deu Karma). */
 export function aoMudarMinhaFicha(cb: (f: Ficha) => void): () => void {
   if (!dentroDoOwlbear) return () => {};
   return OBR.room.onMetadataChange((md) => {
-    const f = md[chaveFicha()];
-    if (f) cb(normalizarFicha(f));
+    const f = fichaDe(md, chaveFicha());
+    if (f) cb(f);
   });
 }
 
