@@ -124,18 +124,98 @@ export function aoMudarJogador(cb: (j: Jogador) => void): () => void {
 const salaId = (): string => (dentroDoOwlbear ? OBR.room.id : "teste");
 
 // O Owlbear limita o metadata da sala a menos de 16 kB, somando TODAS as extensões.
-const LIMITE_SALA = 16 * 1024;
+const LIMITE_SALA = 16_000;
 
-/** Grava no metadata da sala, avisando com clareza quando não há mais espaço. */
-async function gravarNaSala(update: Record<string, unknown>): Promise<void> {
-  const total = JSON.stringify({ ...(await OBR.room.getMetadata()), ...update });
-  if (new TextEncoder().encode(total).length >= LIMITE_SALA) {
+// O `setMetadata` do Owlbear junta a mudança com a cópia LOCAL da sala e regrava o
+// metadata INTEIRO, respondendo antes de terminar. Se duas pessoas gravam quase
+// juntas, a segunda apaga a mudança da primeira, mesmo em chaves diferentes. Por
+// isso cada gravação é vigiada por alguns segundos e refeita se voltar ao valor antigo.
+interface Gravacao {
+  valor: unknown;
+  novo: string | undefined;
+  /** Valores anteriores: ver um deles de novo significa que a gravação foi apagada. */
+  antigos: Set<string | undefined>;
+  vigiarAte: number;
+  desistirEm: number;
+}
+const VIGIAR_MS = 5000;
+const DESISTIR_MS = 20_000;
+const vigiadas = new Map<string, Gravacao>();
+let vigia: ReturnType<typeof setTimeout> | undefined;
+
+const texto = (v: unknown) => JSON.stringify(v) as string | undefined;
+const espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const apagada = (g: Gravacao, atual: unknown) => texto(atual) !== g.novo && g.antigos.has(texto(atual));
+
+/** A sala como deve ficar: com as minhas gravações que ainda não chegaram ou foram apagadas. */
+function comVigiadas(md: Record<string, unknown>): Record<string, unknown> {
+  const r = { ...md };
+  for (const [k, g] of vigiadas) if (apagada(g, md[k])) r[k] = g.valor;
+  return r;
+}
+const lerSala = async () => comVigiadas(await OBR.room.getMetadata());
+const aoMudarSala = (cb: (md: Record<string, unknown>) => void) =>
+  OBR.room.onMetadataChange((md) => cb(comVigiadas(md)));
+
+// Uma gravação por vez: cada uma lê a sala antes de escrever.
+let fila: Promise<unknown> = Promise.resolve();
+function enfileirar<T>(tarefa: () => Promise<T>): Promise<T> {
+  const p = fila.then(tarefa);
+  fila = p.catch(() => {});
+  return p;
+}
+
+async function vigiar(): Promise<void> {
+  vigia = undefined;
+  const md = await OBR.room.getMetadata();
+  const agora = Date.now();
+  const refazer: Record<string, unknown> = {};
+  let perdeu = false;
+  for (const [k, g] of vigiadas) {
+    if (apagada(g, md[k])) {
+      if (agora < g.desistirEm) refazer[k] = g.valor;
+      else {
+        vigiadas.delete(k);
+        perdeu = true;
+      }
+    } else if (agora >= g.vigiarAte || texto(md[k]) !== g.novo) vigiadas.delete(k); // firme, ou outra pessoa mudou depois
+  }
+  if (perdeu) void OBR.notification.show("EZD6: a última mudança não foi salva na sala.", "ERROR");
+  if (Object.keys(refazer).length > 0) await OBR.room.setMetadata(refazer);
+  agendarVigia();
+}
+function agendarVigia(): void {
+  // O sorteio evita que dois computadores regravem no mesmo instante.
+  if (!vigia && vigiadas.size > 0) vigia = setTimeout(() => void enfileirar(vigiar), 400 + Math.random() * 400);
+}
+
+/** Grava e espera a cópia local refletir. Só dentro de uma tarefa da fila. */
+async function escrever(update: Record<string, unknown>): Promise<void> {
+  const md = await lerSala();
+  const total = JSON.stringify({ ...md, ...update });
+  if (new TextEncoder().encode(total).length > LIMITE_SALA) {
     throw new Error(
       "A sala está sem espaço. Encurte os textos da ficha ou peça ao mestre para remover fichas antigas na aba Mesa.",
     );
   }
+  const agora = Date.now();
+  for (const [k, valor] of Object.entries(update)) {
+    const novo = texto(valor);
+    const antigos = vigiadas.get(k)?.antigos ?? new Set();
+    antigos.add(texto(md[k]));
+    vigiadas.set(k, { valor, novo, antigos, vigiarAte: agora + VIGIAR_MS, desistirEm: agora + DESISTIR_MS });
+  }
   await OBR.room.setMetadata(update);
+  for (let i = 0; i < 40; i++) {
+    const atual = await OBR.room.getMetadata();
+    if (Object.entries(update).every(([k, v]) => texto(atual[k]) === texto(v))) break;
+    await espera(25);
+  }
+  agendarVigia();
 }
+
+/** Grava no metadata da sala, avisando com clareza quando não há mais espaço. */
+const gravarNaSala = (update: Record<string, unknown>) => enfileirar(() => escrever(update));
 
 // ---------- Dificuldade (alvo) controlada pelo mestre ----------
 // Dentro do Owlbear: guardada no metadata da SALA, então todos veem o mesmo
@@ -150,7 +230,7 @@ function normalizarAlvo(v: unknown): Difficulty {
 
 export async function obterAlvo(): Promise<Difficulty> {
   if (!dentroDoOwlbear) return alvoLocal;
-  const md = await OBR.room.getMetadata();
+  const md = await lerSala();
   return normalizarAlvo(md[CHAVE_ALVO]);
 }
 
@@ -160,7 +240,7 @@ export async function definirAlvo(alvo: Difficulty): Promise<void> {
     alvoListeners.forEach((fn) => fn(alvo));
     return;
   }
-  await OBR.room.setMetadata({ [CHAVE_ALVO]: alvo });
+  await gravarNaSala({ [CHAVE_ALVO]: alvo });
 }
 
 export function aoMudarAlvo(cb: (alvo: Difficulty) => void): () => void {
@@ -168,7 +248,7 @@ export function aoMudarAlvo(cb: (alvo: Difficulty) => void): () => void {
     alvoListeners.add(cb);
     return () => alvoListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(normalizarAlvo(md[CHAVE_ALVO])));
+  return aoMudarSala((md) => cb(normalizarAlvo(md[CHAVE_ALVO])));
 }
 
 // ---------- Modo combate controlado pelo mestre ----------
@@ -180,7 +260,7 @@ const combateListeners = new Set<(c: boolean) => void>();
 
 export async function obterCombate(): Promise<boolean> {
   if (!dentroDoOwlbear) return combateLocal;
-  const md = await OBR.room.getMetadata();
+  const md = await lerSala();
   return md[CHAVE_COMBATE] === true;
 }
 
@@ -190,7 +270,7 @@ export async function definirCombate(combate: boolean): Promise<void> {
     combateListeners.forEach((fn) => fn(combate));
     return;
   }
-  await OBR.room.setMetadata({ [CHAVE_COMBATE]: combate });
+  await gravarNaSala({ [CHAVE_COMBATE]: combate });
 }
 
 export function aoMudarCombate(cb: (combate: boolean) => void): () => void {
@@ -198,7 +278,7 @@ export function aoMudarCombate(cb: (combate: boolean) => void): () => void {
     combateListeners.add(cb);
     return () => combateListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(md[CHAVE_COMBATE] === true));
+  return aoMudarSala((md) => cb(md[CHAVE_COMBATE] === true));
 }
 
 // ---------- Pedido de teste do mestre ----------
@@ -217,7 +297,7 @@ const normalizarPedido = (v: unknown): Pedido | null =>
 
 export async function obterPedido(): Promise<Pedido | null> {
   if (!dentroDoOwlbear) return pedidoLocal;
-  return normalizarPedido((await OBR.room.getMetadata())[CHAVE_PEDIDO]);
+  return normalizarPedido((await lerSala())[CHAVE_PEDIDO]);
 }
 
 export async function definirPedido(p: Pedido | null): Promise<void> {
@@ -234,7 +314,7 @@ export function aoMudarPedido(cb: (p: Pedido | null) => void): () => void {
     pedidoListeners.add(cb);
     return () => pedidoListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(normalizarPedido(md[CHAVE_PEDIDO])));
+  return aoMudarSala((md) => cb(normalizarPedido(md[CHAVE_PEDIDO])));
 }
 
 // ---------- Rodada de combate (avançada pelo mestre) ----------
@@ -253,7 +333,7 @@ function normalizarRodada(v: unknown): Rodada {
 
 export async function obterRodada(): Promise<Rodada> {
   if (!dentroDoOwlbear) return rodadaLocal;
-  return normalizarRodada((await OBR.room.getMetadata())[CHAVE_RODADA]);
+  return normalizarRodada((await lerSala())[CHAVE_RODADA]);
 }
 
 export async function definirRodada(rodada: Rodada): Promise<void> {
@@ -262,7 +342,7 @@ export async function definirRodada(rodada: Rodada): Promise<void> {
     rodadaListeners.forEach((fn) => fn(rodada));
     return;
   }
-  await OBR.room.setMetadata({ [CHAVE_RODADA]: rodada });
+  await gravarNaSala({ [CHAVE_RODADA]: rodada });
 }
 
 export function aoMudarRodada(cb: (rodada: Rodada) => void): () => void {
@@ -270,7 +350,7 @@ export function aoMudarRodada(cb: (rodada: Rodada) => void): () => void {
     rodadaListeners.add(cb);
     return () => rodadaListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(normalizarRodada(md[CHAVE_RODADA])));
+  return aoMudarSala((md) => cb(normalizarRodada(md[CHAVE_RODADA])));
 }
 
 // ---------- Cenário "Mundo Devastado" (opcional, controlado pelo mestre) ----------
@@ -283,7 +363,7 @@ const cenarioListeners = new Set<(c: boolean) => void>();
 
 export async function obterCenario(): Promise<boolean> {
   if (!dentroDoOwlbear) return cenarioLocal;
-  const md = await OBR.room.getMetadata();
+  const md = await lerSala();
   return md[CHAVE_CENARIO] === true;
 }
 
@@ -293,7 +373,7 @@ export async function definirCenario(cenario: boolean): Promise<void> {
     cenarioListeners.forEach((fn) => fn(cenario));
     return;
   }
-  await OBR.room.setMetadata({ [CHAVE_CENARIO]: cenario });
+  await gravarNaSala({ [CHAVE_CENARIO]: cenario });
 }
 
 export function aoMudarCenario(cb: (cenario: boolean) => void): () => void {
@@ -301,7 +381,7 @@ export function aoMudarCenario(cb: (cenario: boolean) => void): () => void {
     cenarioListeners.add(cb);
     return () => cenarioListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(md[CHAVE_CENARIO] === true));
+  return aoMudarSala((md) => cb(md[CHAVE_CENARIO] === true));
 }
 
 // ---------- Veículos (cenário Mundo Devastado, lista compartilhada) ----------
@@ -329,7 +409,7 @@ export async function obterVeiculos(): Promise<Veiculo[]> {
     }
     return veiculosLocal;
   }
-  return normalizarLista((await OBR.room.getMetadata())[CHAVE_VEICULOS]);
+  return normalizarLista((await lerSala())[CHAVE_VEICULOS]);
 }
 
 export async function salvarVeiculos(lista: Veiculo[]): Promise<void> {
@@ -351,7 +431,7 @@ export function aoMudarVeiculos(cb: (lista: Veiculo[]) => void): () => void {
     veiculosListeners.add(cb);
     return () => veiculosListeners.delete(cb);
   }
-  return OBR.room.onMetadataChange((md) => cb(normalizarLista(md[CHAVE_VEICULOS])));
+  return aoMudarSala((md) => cb(normalizarLista(md[CHAVE_VEICULOS])));
 }
 
 // ---------- Ficha de personagem ----------
@@ -422,48 +502,47 @@ export function limparPendente(): void {
   localStorage.removeItem(chavePendente());
 }
 
-// Uma gravação de ficha por vez: cada uma lê a sala antes de escrever.
-let fila: Promise<unknown> = Promise.resolve();
-function enfileirar<T>(tarefa: () => Promise<T>): Promise<T> {
-  const p = fila.then(tarefa);
-  fila = p.catch(() => {});
-  return p;
-}
-
 const chaveViva = (chave: string, campo: string) =>
   `${CHAVE_VIVO_PREFIXO}${chave.slice(CHAVE_FICHA_PREFIXO.length)}:${campo}`;
 
 /** A ficha guardada sob esta chave, com os campos vivos por cima; null se não existir. */
 function fichaDe(md: Record<string, unknown>, chave: string): Ficha | null {
   if (!md[chave]) return null;
-  const vivos = CAMPOS_VIVOS.map((c) => [c, md[chaveViva(chave, c)]]).filter(([, v]) => v !== undefined);
-  return { ...normalizarFicha(md[chave]), ...Object.fromEntries(vivos) };
+  const vivos = CAMPOS_VIVOS.flatMap((c) => {
+    const v = md[chaveViva(chave, c)];
+    return Array.isArray(v) ? [[c, v[0]]] : [];
+  });
+  const { selo: _, ...ficha } = md[chave] as Partial<Ficha> & { selo?: string };
+  return { ...normalizarFicha(ficha), ...Object.fromEntries(vivos) };
 }
+
+/** Marca cada gravação, para diferenciar "apagaram a minha" de "alguém mudou de volta". */
+const selo = () => Math.random().toString(36).slice(2, 7);
 
 /** O que gravar na sala para mudar estes campos: os vivos em separado, o resto na ficha. */
 function mudancas(chave: string, patch: Partial<Ficha>, base: unknown): Record<string, unknown> {
   const update: Record<string, unknown> = {};
   const resto: Record<string, unknown> = { ...patch };
   for (const c of CAMPOS_VIVOS) {
-    if (patch[c] !== undefined) update[chaveViva(chave, c)] = patch[c];
+    if (patch[c] !== undefined) update[chaveViva(chave, c)] = [patch[c], selo()];
     delete resto[c];
   }
-  if (Object.keys(resto).length > 0) update[chave] = compactarFicha({ ...normalizarFicha(base), ...resto });
+  if (Object.keys(resto).length > 0) update[chave] = { ...compactarFicha({ ...normalizarFicha(base), ...resto }), selo: selo() };
   return update;
 }
 
 function gravarCampos(chave: string, patch: Partial<Ficha>, seAusente: Ficha | null): Promise<void> {
   return enfileirar(async () => {
-    const naSala = (await OBR.room.getMetadata())[chave];
-    if (naSala) await gravarNaSala(mudancas(chave, patch, naSala));
-    else if (seAusente) await gravarNaSala({ [chave]: compactarFicha({ ...seAusente, ...patch }) });
+    const naSala = (await lerSala())[chave];
+    if (naSala) await escrever(mudancas(chave, patch, naSala));
+    else if (seAusente) await escrever({ [chave]: compactarFicha({ ...seAusente, ...patch }) });
     // sem nenhum dos dois, a ficha foi removida da sala
   });
 }
 
 export async function obterFicha(): Promise<Ficha> {
   if (dentroDoOwlbear) {
-    const f = fichaDe(await OBR.room.getMetadata(), chaveFicha());
+    const f = fichaDe(await lerSala(), chaveFicha());
     if (f) {
       const p = lerLocal(chavePendente()) as Pendente | null;
       if (!p) return f;
@@ -512,13 +591,13 @@ export async function obterTodasFichas(): Promise<FichaSalva[]> {
     const f = lerLocal(LOCAL_FICHA);
     return f ? [{ chave: chaveFicha(), ficha: normalizarFicha(f) }] : [];
   }
-  return fichasDeMetadata(await OBR.room.getMetadata());
+  return fichasDeMetadata(await lerSala());
 }
 
 /** Observa mudanças nas fichas da sala (para a tela do mestre atualizar ao vivo). */
 export function aoMudarFichas(cb: (fichas: FichaSalva[]) => void): () => void {
   if (!dentroDoOwlbear) return () => {};
-  return OBR.room.onMetadataChange((md) => cb(fichasDeMetadata(md)));
+  return aoMudarSala((md) => cb(fichasDeMetadata(md)));
 }
 
 /** O mestre altera campos da ficha de um jogador (pela chave dele). */
@@ -530,13 +609,13 @@ export async function salvarFichaDe(chave: string, patch: Partial<Ficha>): Promi
 export async function alterarTodasFichas(mudar: (f: Ficha) => Partial<Ficha>): Promise<void> {
   if (!dentroDoOwlbear) return;
   await enfileirar(async () => {
-    const md = await OBR.room.getMetadata();
+    const md = await lerSala();
     const updates = fichasDeMetadata(md).map(({ chave, ficha }) => {
       const patch = Object.entries(mudar(ficha)).filter(([k, v]) => v !== ficha[k as keyof Ficha]);
       return mudancas(chave, Object.fromEntries(patch), md[chave]);
     });
     const update = Object.assign({}, ...updates) as Record<string, unknown>;
-    if (Object.keys(update).length > 0) await gravarNaSala(update);
+    if (Object.keys(update).length > 0) await escrever(update);
   });
 }
 
@@ -544,13 +623,13 @@ export async function alterarTodasFichas(mudar: (f: Ficha) => Partial<Ficha>): P
 export async function removerFicha(chave: string): Promise<void> {
   if (!dentroDoOwlbear) return;
   const chaves = [chave, ...CAMPOS_VIVOS.map((c) => chaveViva(chave, c))];
-  await enfileirar(() => OBR.room.setMetadata(Object.fromEntries(chaves.map((k) => [k, undefined]))));
+  await gravarNaSala(Object.fromEntries(chaves.map((k) => [k, undefined])));
 }
 
 /** Observa mudanças na MINHA própria ficha na sala (ex.: o mestre me deu Karma). */
 export function aoMudarMinhaFicha(cb: (f: Ficha) => void): () => void {
   if (!dentroDoOwlbear) return () => {};
-  return OBR.room.onMetadataChange((md) => {
+  return aoMudarSala((md) => {
     const f = fichaDe(md, chaveFicha());
     if (f) cb(f);
   });
