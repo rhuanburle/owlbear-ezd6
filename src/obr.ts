@@ -4,15 +4,16 @@
 // direto no navegador, para desenvolver e testar sem precisar do Owlbear).
 
 import OBR from "@owlbear-rodeo/sdk";
-import type { DadoCritico, Difficulty, Rolagem } from "./ezd6";
-import { normalizarFicha } from "./ficha";
-import type { Ficha } from "./ficha";
+import type { DadoCritico, Difficulty, Rodada, Rolagem } from "./ezd6";
+import { compactarFicha, normalizarFicha, recuperarPendente } from "./ficha";
+import type { Ficha, Pendente } from "./ficha";
 import { normalizarVeiculo } from "./veiculo";
 import type { Veiculo } from "./veiculo";
 
 export const CANAL_ROLAGEM = "com.ezd6.toolkit/roll";
 const CHAVE_ALVO = "com.ezd6.toolkit/alvo";
 const CHAVE_COMBATE = "com.ezd6.toolkit/combate";
+const CHAVE_RODADA = "com.ezd6.toolkit/rodada";
 const CHAVE_CENARIO = "com.ezd6.toolkit/cenario";
 const CHAVE_VEICULOS = "com.ezd6.toolkit/veiculos";
 
@@ -49,7 +50,7 @@ export interface EntradaMagia {
   dados: number[];
   oposicao: number[];
   texto: string;
-  desfecho: "sucesso" | "falha" | "critico";
+  desfecho: "sucesso" | "falha" | "critico" | "pendente";
   timestamp: number;
 }
 
@@ -102,6 +103,23 @@ export function aoMudarJogador(cb: (j: Jogador) => void): () => void {
   return OBR.player.onChange((p) => {
     cb({ nome: p.name, cor: p.color, papel: p.role });
   });
+}
+
+/** Id da sala atual (só chamar depois de `quandoPronto`). */
+const salaId = (): string => (dentroDoOwlbear ? OBR.room.id : "teste");
+
+// O Owlbear limita o metadata da sala a menos de 16 kB, somando TODAS as extensões.
+const LIMITE_SALA = 16 * 1024;
+
+/** Grava no metadata da sala, avisando com clareza quando não há mais espaço. */
+async function gravarNaSala(update: Record<string, unknown>): Promise<void> {
+  const total = JSON.stringify({ ...(await OBR.room.getMetadata()), ...update });
+  if (new TextEncoder().encode(total).length >= LIMITE_SALA) {
+    throw new Error(
+      "A sala está sem espaço. Encurte os textos da ficha ou peça ao mestre para remover fichas antigas na aba Mesa.",
+    );
+  }
+  await OBR.room.setMetadata(update);
 }
 
 // ---------- Dificuldade (alvo) controlada pelo mestre ----------
@@ -166,6 +184,42 @@ export function aoMudarCombate(cb: (combate: boolean) => void): () => void {
     return () => combateListeners.delete(cb);
   }
   return OBR.room.onMetadataChange((md) => cb(md[CHAVE_COMBATE] === true));
+}
+
+// ---------- Rodada de combate (avançada pelo mestre) ----------
+// Controla o que só pode acontecer 1 vez por rodada: Karma por falha e escudo.
+
+const RODADA_INICIAL: Rodada = { id: 0, numero: 1 };
+let rodadaLocal = RODADA_INICIAL;
+const rodadaListeners = new Set<(r: Rodada) => void>();
+
+function normalizarRodada(v: unknown): Rodada {
+  const r = v as Partial<Rodada> | undefined;
+  return typeof r?.id === "number" && typeof r.numero === "number"
+    ? { id: r.id, numero: r.numero }
+    : RODADA_INICIAL;
+}
+
+export async function obterRodada(): Promise<Rodada> {
+  if (!dentroDoOwlbear) return rodadaLocal;
+  return normalizarRodada((await OBR.room.getMetadata())[CHAVE_RODADA]);
+}
+
+export async function definirRodada(rodada: Rodada): Promise<void> {
+  if (!dentroDoOwlbear) {
+    rodadaLocal = rodada;
+    rodadaListeners.forEach((fn) => fn(rodada));
+    return;
+  }
+  await OBR.room.setMetadata({ [CHAVE_RODADA]: rodada });
+}
+
+export function aoMudarRodada(cb: (rodada: Rodada) => void): () => void {
+  if (!dentroDoOwlbear) {
+    rodadaListeners.add(cb);
+    return () => rodadaListeners.delete(cb);
+  }
+  return OBR.room.onMetadataChange((md) => cb(normalizarRodada(md[CHAVE_RODADA])));
 }
 
 // ---------- Cenário "Mundo Devastado" (opcional, controlado pelo mestre) ----------
@@ -238,7 +292,7 @@ export async function salvarVeiculos(lista: Veiculo[]): Promise<void> {
     veiculosListeners.forEach((fn) => fn(lista));
     return;
   }
-  await OBR.room.setMetadata({ [CHAVE_VEICULOS]: lista });
+  await gravarNaSala({ [CHAVE_VEICULOS]: lista });
 }
 
 export function aoMudarVeiculos(cb: (lista: Veiculo[]) => void): () => void {
@@ -250,17 +304,15 @@ export function aoMudarVeiculos(cb: (lista: Veiculo[]) => void): () => void {
 }
 
 // ---------- Ficha de personagem ----------
-// Guardada no metadata do JOGADOR (cada um tem a sua, sincroniza para os outros
-// verem, e persiste na sala). Espelhada no localStorage para sobreviver a
-// recarregamentos e ao modo de teste (fora do Owlbear).
-
-// A ficha é guardada no metadata da SALA (persiste com a sala, de graça), sob
-// uma chave própria por dono. O "dono" é um id estável no localStorage — assim,
-// ao reconectar do mesmo navegador, o jogador reencontra a própria ficha, e cada
-// um grava só a sua chave (setMetadata faz merge no topo, sem clobber dos outros).
+// Guardada no metadata da SALA, sob uma chave por dono. O dono é um id salvo no
+// navegador; quem trocar de aparelho pode reassumir a própria ficha (`assumirFicha`).
+// Jogador e mestre editam a mesma ficha, então gravamos só os CAMPOS alterados
+// por cima do que está na sala, em vez de sobrescrever a ficha inteira.
 const CHAVE_FICHA_PREFIXO = "com.ezd6.toolkit/ficha:";
 const LOCAL_FICHA = "ezd6-toolkit-ficha";
 const LOCAL_OWNER = "ezd6-toolkit-owner";
+const LOCAL_PENDENTE = "ezd6-toolkit-pendente";
+const LOCAL_LOG = "ezd6-toolkit-log";
 
 function novoId(): string {
   try {
@@ -270,7 +322,27 @@ function novoId(): string {
   }
 }
 
+function lerLocal(chave: string): unknown {
+  try {
+    const cru = localStorage.getItem(chave);
+    return cru ? JSON.parse(cru) : null;
+  } catch {
+    return null;
+  }
+}
+
+function gravarLocal(chave: string, valor: unknown): void {
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+  } catch {
+    /* ignora cota/erro de storage */
+  }
+}
+
 function donoId(): string {
+  // Dono assumido só nesta sala (ver `assumirFicha`); senão, o id geral do navegador.
+  const daSala = localStorage.getItem(`${LOCAL_OWNER}:${salaId()}`);
+  if (daSala) return daSala;
   let id = localStorage.getItem(LOCAL_OWNER);
   if (!id) {
     id = novoId();
@@ -284,35 +356,68 @@ export function chaveFicha(): string {
   return CHAVE_FICHA_PREFIXO + donoId();
 }
 
-function lerFichaLocal(): Ficha | null {
-  try {
-    const cru = localStorage.getItem(LOCAL_FICHA);
-    return cru ? normalizarFicha(JSON.parse(cru)) : null;
-  } catch {
-    return null;
-  }
+const chavePendente = () => `${LOCAL_PENDENTE}:${salaId()}:${donoId()}`;
+
+/** Guarda na hora, no navegador, a ficha e o que ainda falta confirmar na sala. */
+export function guardarPendente(f: Ficha, p: Pendente): void {
+  gravarLocal(LOCAL_FICHA, f);
+  if (dentroDoOwlbear) gravarLocal(chavePendente(), p);
 }
 
-function gravarFichaLocal(f: Ficha): void {
-  try {
-    localStorage.setItem(LOCAL_FICHA, JSON.stringify(f));
-  } catch {
-    /* ignora cota/erro de storage */
-  }
+export function limparPendente(): void {
+  localStorage.removeItem(chavePendente());
+}
+
+// Uma gravação de ficha por vez: cada uma lê a sala antes de escrever.
+let fila: Promise<unknown> = Promise.resolve();
+function enfileirar<T>(tarefa: () => Promise<T>): Promise<T> {
+  const p = fila.then(tarefa);
+  fila = p.catch(() => {});
+  return p;
+}
+
+function gravarCampos(chave: string, patch: Partial<Ficha>, seAusente: Ficha | null): Promise<void> {
+  return enfileirar(async () => {
+    const naSala = (await OBR.room.getMetadata())[chave];
+    const base = naSala ? normalizarFicha(naSala) : seAusente;
+    if (!base) return; // a ficha foi removida da sala
+    await gravarNaSala({ [chave]: compactarFicha({ ...base, ...patch }) });
+  });
 }
 
 export async function obterFicha(): Promise<Ficha> {
   if (dentroDoOwlbear) {
-    const md = await OBR.room.getMetadata();
-    const naSala = md[chaveFicha()];
-    if (naSala) return normalizarFicha(naSala);
+    const naSala = (await OBR.room.getMetadata())[chaveFicha()];
+    if (naSala) {
+      const f = normalizarFicha(naSala);
+      const p = lerLocal(chavePendente()) as Pendente | null;
+      if (!p) return f;
+      const patch = recuperarPendente(f, p);
+      if (Object.keys(patch).length > 0) await gravarCampos(chaveFicha(), patch, null);
+      limparPendente();
+      return { ...f, ...patch };
+    }
   }
-  return lerFichaLocal() ?? normalizarFicha(null);
+  return normalizarFicha(lerLocal(LOCAL_FICHA));
 }
 
-export async function salvarFicha(f: Ficha): Promise<void> {
-  gravarFichaLocal(f);
-  if (dentroDoOwlbear) await OBR.room.setMetadata({ [chaveFicha()]: f });
+/** Grava os campos alterados da minha ficha (`completa` é usada se ela não existir na sala). */
+export async function salvarFicha(patch: Partial<Ficha>, completa: Ficha): Promise<void> {
+  gravarLocal(LOCAL_FICHA, completa);
+  if (dentroDoOwlbear) await gravarCampos(chaveFicha(), patch, completa);
+}
+
+/** Última chance ao fechar o painel: não há tempo para ler a sala antes de gravar. */
+export function salvarFichaAoFechar(completa: Ficha): void {
+  if (!dentroDoOwlbear) return;
+  OBR.room.setMetadata({ [chaveFicha()]: compactarFicha(completa) }).catch(() => {});
+}
+
+/** Passa a usar outra ficha desta sala; sem chave, começa uma em branco. */
+export async function assumirFicha(chave: string | null): Promise<void> {
+  const dono = chave ? chave.slice(CHAVE_FICHA_PREFIXO.length) : novoId();
+  if (!chave) await gravarNaSala({ [CHAVE_FICHA_PREFIXO + dono]: {} });
+  localStorage.setItem(`${LOCAL_OWNER}:${salaId()}`, dono);
 }
 
 export interface FichaSalva {
@@ -322,15 +427,15 @@ export interface FichaSalva {
 
 function fichasDeMetadata(md: Record<string, unknown>): FichaSalva[] {
   return Object.keys(md)
-    .filter((k) => k.startsWith(CHAVE_FICHA_PREFIXO))
+    .filter((k) => k.startsWith(CHAVE_FICHA_PREFIXO) && md[k])
     .map((k) => ({ chave: k, ficha: normalizarFicha(md[k]) }));
 }
 
 /** Todas as fichas salvas na sala (para o mestre ver os jogadores). */
 export async function obterTodasFichas(): Promise<FichaSalva[]> {
   if (!dentroDoOwlbear) {
-    const f = lerFichaLocal();
-    return f ? [{ chave: chaveFicha(), ficha: f }] : [];
+    const f = lerLocal(LOCAL_FICHA);
+    return f ? [{ chave: chaveFicha(), ficha: normalizarFicha(f) }] : [];
   }
   return fichasDeMetadata(await OBR.room.getMetadata());
 }
@@ -341,19 +446,34 @@ export function aoMudarFichas(cb: (fichas: FichaSalva[]) => void): () => void {
   return OBR.room.onMetadataChange((md) => cb(fichasDeMetadata(md)));
 }
 
-/** O mestre grava a ficha de um jogador específico (pela chave dele). */
-export async function salvarFichaDe(chave: string, ficha: Ficha): Promise<void> {
-  if (dentroDoOwlbear) await OBR.room.setMetadata({ [chave]: ficha });
+/** O mestre altera campos da ficha de um jogador (pela chave dele). */
+export async function salvarFichaDe(chave: string, patch: Partial<Ficha>): Promise<void> {
+  if (dentroDoOwlbear) await gravarCampos(chave, patch, null);
+}
+
+/** Remove uma ficha da sala (fichas antigas ocupam o espaço limitado). */
+export async function removerFicha(chave: string): Promise<void> {
+  if (dentroDoOwlbear) await enfileirar(() => OBR.room.setMetadata({ [chave]: undefined }));
 }
 
 /** Observa mudanças na MINHA própria ficha na sala (ex.: o mestre me deu Karma). */
 export function aoMudarMinhaFicha(cb: (f: Ficha) => void): () => void {
   if (!dentroDoOwlbear) return () => {};
-  const chave = chaveFicha();
   return OBR.room.onMetadataChange((md) => {
-    const f = md[chave];
+    const f = md[chaveFicha()];
     if (f) cb(normalizarFicha(f));
   });
+}
+
+// ---------- Histórico (cópia no navegador, por sala) ----------
+
+export function lerHistorico(): LogEntry[] {
+  const l = lerLocal(`${LOCAL_LOG}:${salaId()}`);
+  return Array.isArray(l) ? (l as LogEntry[]) : [];
+}
+
+export function gravarHistorico(log: LogEntry[]): void {
+  gravarLocal(`${LOCAL_LOG}:${salaId()}`, log);
 }
 
 // ---------- Rolagens (broadcast) ----------

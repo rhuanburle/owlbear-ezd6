@@ -57,13 +57,15 @@
   border-radius: 12px;
 }
 .abas button {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
   border: none;
   background: transparent;
   color: var(--texto-fraco);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: bold;
-  padding: 10px;
+  padding: 10px 3px;
   border-radius: 9px;
   cursor: pointer;
   white-space: nowrap;
@@ -832,4 +834,36 @@
 .vilania-res {
   font-size: 13px;
   color: var(--texto);
+}
+
+/* ---------- Avisos e rodada ---------- */
+.aviso-erro,
+.aviso-caido {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: center;
+}
+.aviso-erro {
+  background: #4a3410;
+  border: 1px solid #f59e0b;
+}
+.aviso-caido {
+  background: #4a1a1a;
+  border: 1px solid #ef4444;
+  font-weight: bold;
+}
+.aviso-caido button,
+.nova-rodada {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px;
+  border: none;
+  border-radius: 9px;
+  background: var(--verde-escuro);
+  color: #dff5c8;
+  font-weight: bold;
+  cursor: pointer;
 }

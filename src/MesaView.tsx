@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { aoMudarFichas, obterTodasFichas, quandoPronto, salvarFichaDe } from "./obr";
+import { aoMudarFichas, obterTodasFichas, quandoPronto, removerFicha, salvarFichaDe } from "./obr";
 import type { FichaSalva } from "./obr";
-import { textoArmadura } from "./ficha";
+import { descansar, textoArmadura } from "./ficha";
 import type { Ficha } from "./ficha";
 import "./MesaView.css";
 
@@ -19,6 +19,8 @@ function BarraVida({ atual, max }: { atual: number; max: number }) {
 
 export default function MesaView() {
   const [fichas, setFichas] = useState<FichaSalva[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+  const [removendo, setRemovendo] = useState<string | null>(null); // 2º toque confirma
   const fichasRef = useRef(fichas);
   fichasRef.current = fichas;
 
@@ -33,11 +35,18 @@ export default function MesaView() {
   function ajustar(chave: string, mut: (f: Ficha) => Partial<Ficha>) {
     const item = fichasRef.current.find((x) => x.chave === chave);
     if (!item) return;
-    const nova = { ...item.ficha, ...mut(item.ficha) };
+    const patch = mut(item.ficha);
+    const nova = { ...item.ficha, ...patch };
     const novas = fichasRef.current.map((x) => (x.chave === chave ? { chave, ficha: nova } : x));
     fichasRef.current = novas;
     setFichas(novas);
-    salvarFichaDe(chave, nova);
+    salvarFichaDe(chave, patch).then(
+      () => setErro(null),
+      (e: unknown) => {
+        setErro(e instanceof Error ? e.message : "Não foi possível salvar na sala.");
+        obterTodasFichas().then(setFichas); // volta a mostrar o que está valendo
+      },
+    );
   }
 
   const comNome = fichas.filter((f) => f.ficha.nome.trim() || f.ficha.especie.trim());
@@ -45,6 +54,7 @@ export default function MesaView() {
   return (
     <div className="mesa">
       <p className="mesa-dica">Fichas dos jogadores nesta sala. Você pode ajustar como mestre.</p>
+      {erro && <div className="aviso-erro">⚠️ {erro}</div>}
       {comNome.length === 0 && (
         <p className="vazio">Nenhuma ficha preenchida ainda. Peça aos jogadores para abrir a aba Ficha.</p>
       )}
@@ -54,7 +64,10 @@ export default function MesaView() {
         return (
           <div key={c} className="jogador-card">
             <div className="jogador-cab">
-              <strong>{p.nome || "Sem nome"}</strong>
+              <strong>
+                {p.vidaAtual <= 0 && "☠️ "}
+                {p.nome || "Sem nome"}
+              </strong>
               <span className="jogador-sub">{[p.especie, p.trilha].filter(Boolean).join(" · ")}</span>
             </div>
 
@@ -114,10 +127,10 @@ export default function MesaView() {
 
             <button
               className="descanso-btn"
-              onClick={() => ajustar(c, (f) => ({ vidaAtual: f.vidaMax }))}
+              onClick={() => ajustar(c, descansar)}
               disabled={p.vidaAtual >= p.vidaMax}
             >
-              🌙 Descanso (recupera todos os Golpes)
+              🌙 Descanso de uma noite (+1 Golpe)
             </button>
 
             {(p.armas || p.inclinacoes || p.aspectos) && (
@@ -139,6 +152,20 @@ export default function MesaView() {
                 )}
               </div>
             )}
+
+            <button
+              className="remover-ficha"
+              onClick={() => {
+                if (removendo !== c) return setRemovendo(c);
+                setRemovendo(null);
+                removerFicha(c).catch(() => setErro("Não foi possível remover a ficha."));
+              }}
+              onBlur={() => setRemovendo(null)}
+            >
+              {removendo === c
+                ? "Toque de novo para apagar esta ficha da sala"
+                : "🗑️ Remover ficha da sala"}
+            </button>
           </div>
         );
       })}

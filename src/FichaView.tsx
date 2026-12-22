@@ -1,5 +1,8 @@
-import { useRef, useState } from "react";
-import { rolarUmDado } from "./ezd6";
+import { useEffect, useRef, useState } from "react";
+import { livreNaRodada, rolarUmDado } from "./ezd6";
+import type { Rodada } from "./ezd6";
+import { aoMudarFichas, chaveFicha, dentroDoOwlbear, obterTodasFichas } from "./obr";
+import type { FichaSalva } from "./obr";
 import { NIVEIS_RIQUEZA, PADROES_VIDA, textoArmadura } from "./ficha";
 import type { Ficha } from "./ficha";
 import "./FichaView.css";
@@ -9,6 +12,10 @@ interface Props {
   atualizar: (patch: Partial<Ficha> | ((f: Ficha) => Partial<Ficha>)) => void;
   /** Cenário "Mundo Devastado" ligado: mostra os trackers extras (miasma, poder, contaminação…). */
   cenario?: boolean;
+  emCombate: boolean;
+  rodada: Rodada;
+  /** Assume outra ficha desta sala (null = nova em branco). */
+  trocarFicha: (chave: string | null) => void;
 }
 
 const CONTAGIOS: { id: Ficha["contagio"]; nome: string }[] = [
@@ -49,18 +56,54 @@ function Campo({
   );
 }
 
+/** Reencontrar a própria ficha depois de trocar de navegador ou aparelho. */
+function TrocarFicha({ semNome, trocar }: { semNome: boolean; trocar: Props["trocarFicha"] }) {
+  const [fichas, setFichas] = useState<FichaSalva[]>([]);
+  useEffect(() => {
+    obterTodasFichas().then(setFichas);
+    return aoMudarFichas(setFichas);
+  }, []);
+  const outras = fichas.filter((f) => f.chave !== chaveFicha() && f.ficha.nome.trim());
+  if (semNome && outras.length === 0) return null;
+  return (
+    <details className="trocar-ficha">
+      <summary>{semNome ? "🔎 Já tem uma ficha nesta sala?" : "🔄 Trocar de ficha"}</summary>
+      <p>Trocou de aparelho? Toque na sua personagem para continuar de onde parou.</p>
+      {outras.map((f) => (
+        <button key={f.chave} className="ficha-btn" onClick={() => trocar(f.chave)}>
+          {f.ficha.nome}
+          {f.ficha.trilha && ` · ${f.ficha.trilha}`}
+        </button>
+      ))}
+      {!semNome && (
+        <button className="ficha-btn" onClick={() => trocar(null)}>
+          ➕ Nova ficha em branco (a atual continua na sala)
+        </button>
+      )}
+    </details>
+  );
+}
+
 type TipoSave = "armadura" | "milagre" | "morte";
 type Save = { natural: number; karma: number; limiar: number; tipo: TipoSave };
 
-export default function FichaView({ ficha, atualizar, cenario = false }: Props) {
+export default function FichaView({
+  ficha,
+  atualizar,
+  cenario = false,
+  emCombate,
+  rodada,
+  trocarFicha,
+}: Props) {
   // Salvaguarda em andamento (armadura ou milagrosa): d6 rolado; Karma melhora; Dado Heroico re-rola.
   const [save, setSave] = useState<Save | null>(null);
   const saveRef = useRef(save); // leitura síncrona (à prova de duplo-clique)
   saveRef.current = save;
   const [limiarMilagre, setLimiarMilagre] = useState(4); // número exigido (o IC anuncia)
-  // Escudo (Mundo Devastado): permite uma 2ª salvaguarda de armadura por rodada.
-  // "Usado" reinicia a cada nova salvaguarda de armadura (novo golpe recebido).
-  const [escudoUsado, setEscudoUsado] = useState(false);
+  // Escudo (Mundo Devastado): uma 2ª salvaguarda de armadura por RODADA. Em combate
+  // o uso fica marcado na ficha; fora dele, vale um uso por salvaguarda.
+  const [escudoNesteGolpe, setEscudoNesteGolpe] = useState(false);
+  const escudoLivre = !escudoNesteGolpe && livreNaRodada(ficha.escudoRodada, emCombate, rodada);
 
   const umNaturalSave = save?.natural === 1;
   const valorSave = save ? Math.min(6, save.natural + (umNaturalSave ? 0 : save.karma)) : 0;
@@ -72,7 +115,7 @@ export default function FichaView({ ficha, atualizar, cenario = false }: Props) 
   }
   function rolarSave(limiar: number, tipo: TipoSave) {
     if (limiar < 2) return;
-    if (tipo === "armadura") setEscudoUsado(false); // novo golpe: escudo disponível de novo
+    if (tipo === "armadura") setEscudoNesteGolpe(false);
     definirSave({ natural: rolarUmDado(), karma: 0, limiar, tipo });
   }
   // Dano Massivo (pág. 107): rola várias salvaguardas de armadura de uma vez.
@@ -86,8 +129,9 @@ export default function FichaView({ ficha, atualizar, cenario = false }: Props) 
   }
   function usarEscudo() {
     const s = saveRef.current;
-    if (!s || s.tipo !== "armadura" || !ficha.escudo || escudoUsado) return;
-    setEscudoUsado(true);
+    if (!s || s.tipo !== "armadura" || !ficha.escudo || !escudoLivre) return;
+    setEscudoNesteGolpe(true);
+    if (emCombate) atualizar({ escudoRodada: rodada.id });
     // 2ª salvaguarda com o escudo: precisa tirar um 6 (pág. 7), independente do limiar da armadura.
     definirSave({ natural: rolarUmDado(), karma: 0, limiar: 6, tipo: "armadura" });
   }
@@ -125,6 +169,14 @@ export default function FichaView({ ficha, atualizar, cenario = false }: Props) 
           />
         </label>
       </div>
+
+      {dentroDoOwlbear && <TrocarFicha semNome={!ficha.nome.trim()} trocar={trocarFicha} />}
+
+      {cenario && ficha.vidaAtual <= 0 && !save && (
+        <button className="ficha-btn perigo" onClick={() => rolarSave(6, "morte")}>
+          ☠️ Rolar morte iminente (6+)
+        </button>
+      )}
 
       <div className="ficha-linha">
         <Campo rotulo="Espécie" valor={ficha.especie} onChange={(v) => atualizar({ especie: v })} />
@@ -242,7 +294,7 @@ export default function FichaView({ ficha, atualizar, cenario = false }: Props) 
                   ✨ Dado Heroico
                 </button>
               </div>
-              {cenario && save.tipo === "armadura" && ficha.escudo && !escudoUsado && (
+              {cenario && save.tipo === "armadura" && ficha.escudo && escudoLivre && (
                 <button className="ficha-btn" onClick={usarEscudo}>
                   🛡️ Usar escudo (2ª salvaguarda)
                 </button>

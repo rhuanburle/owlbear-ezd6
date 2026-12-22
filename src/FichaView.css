@@ -365,3 +365,14 @@
   font-size: 13px;
   color: var(--texto);
 }
+
+.trocar-ficha {
+  background: var(--bg2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.trocar-ficha summary {
+  cursor: pointer;
+  font-weight: bold;
+}

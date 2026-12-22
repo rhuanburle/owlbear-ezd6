@@ -174,7 +174,32 @@ export function adicionarDadoPoder(r: Rolagem, novo: number): Rolagem {
   const dados = [...r.dados, novo];
   const indiceEscolhido = dados.reduce((maior, v, i) => (v > dados[maior] ? i : maior), 0);
   const natural = dados[indiceEscolhido];
-  return { ...r, dados, indiceEscolhido, natural, umNatural: natural === 1 };
+  // Passa a valer o maior: o modo acompanha, para um Dado Heroico posterior recalcular certo.
+  return { ...r, dados, indiceEscolhido, natural, modo: "trunfo", umNatural: natural === 1 };
+}
+
+/**
+ * Dado Heroico (pág. 7): joga novamente UM dado e reavalia o conjunto inteiro
+ * (com Trunfo vale o maior, com Estorvo o menor). Re-rola sempre o menor dado,
+ * que é a melhor escolha possível: com Trunfo nunca piora o resultado, e com
+ * Estorvo é o único dado que pode melhorá-lo.
+ */
+export function rerolarHeroico(r: Rolagem, novo: number): Rolagem {
+  const dados = r.dados.slice();
+  dados[dados.indexOf(Math.min(...dados))] = novo;
+  const natural = r.modo === "estorvo" ? Math.min(...dados) : Math.max(...dados);
+  return { ...r, dados, indiceEscolhido: dados.indexOf(natural), natural, umNatural: natural === 1 };
+}
+
+/** Rodada de combate: `id` só cresce (marca o que já foi usado); `numero` é o exibido. */
+export interface Rodada {
+  id: number;
+  numero: number;
+}
+
+/** Recurso de 1 uso por rodada (Karma por falha, escudo). Fora de combate não há rodada. */
+export function livreNaRodada(usadoEm: number, emCombate: boolean, rodada: Rodada): boolean {
+  return !emCombate || usadoEm !== rodada.id;
 }
 
 /** Níveis de cobertura em tiroteios (pág. 101): dificuldade para ACERTAR quem se protege. */

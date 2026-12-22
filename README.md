@@ -46,6 +46,7 @@ não precisam instalar nem colar a URL.
 npm install
 npm run dev      # sobe em http://localhost:5173
 npm run build    # gera dist/ para produção
+npm test         # testes das regras e da gravação
 ```
 
 Para testar dentro do Owlbear em desenvolvimento: **Add Extension** →

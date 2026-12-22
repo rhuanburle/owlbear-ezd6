@@ -6,6 +6,8 @@ import {
   avaliar,
   critAberto,
   golpesDeCritico,
+  livreNaRodada,
+  rerolarHeroico,
   rolar,
   rolarPoolMiasma,
   rolarUmDado,
@@ -13,33 +15,42 @@ import {
   textoDesfecho,
   valorCritico,
 } from "./ezd6";
-import type { Difficulty } from "./ezd6";
+import type { Difficulty, Rodada } from "./ezd6";
 import {
   aoMudarAlvo,
   aoMudarCenario,
   aoMudarCombate,
   aoMudarJogador,
   aoMudarMinhaFicha,
+  aoMudarRodada,
   aoMudarVeiculos,
   aoReceberRolagem,
+  assumirFicha,
   definirAlvo,
   definirCenario,
   definirCombate,
+  definirRodada,
   dentroDoOwlbear,
   enviarRolagem,
+  gravarHistorico,
+  guardarPendente,
+  lerHistorico,
+  limparPendente,
   obterAlvo,
   obterCenario,
   obterCombate,
   obterFicha,
   obterJogador,
+  obterRodada,
   obterVeiculos,
   quandoPronto,
   salvarFicha,
+  salvarFichaAoFechar,
   salvarVeiculos,
 } from "./obr";
 import type { EntradaMagia, EntradaMiasma, EntradaRolagem, Jogador, LogEntry } from "./obr";
 import { FICHA_PADRAO } from "./ficha";
-import type { Ficha } from "./ficha";
+import type { Ficha, Pendente } from "./ficha";
 import type { Veiculo } from "./veiculo";
 import FichaView from "./FichaView";
 import MagiaView from "./MagiaView";
@@ -229,6 +240,8 @@ export default function App() {
   const [jogador, setJogador] = useState<Jogador>({ nome: "…", cor: "#7c3aed", papel: "PLAYER" });
   const [alvo, setAlvo] = useState<Difficulty>(3);
   const [emCombate, setEmCombate] = useState(false);
+  const [rodada, setRodada] = useState<Rodada>({ id: 0, numero: 1 });
+  const [erro, setErro] = useState<string | null>(null); // falha ao gravar na sala
   const [cenario, setCenario] = useState(false); // "Mundo Devastado" ligado/desligado (mestre)
   const [trunfos, setTrunfos] = useState(0);
   const [estorvos, setEstorvos] = useState(0);
@@ -251,6 +264,8 @@ export default function App() {
   alvoRef.current = alvo;
   const combateRef = useRef(emCombate);
   combateRef.current = emCombate;
+  const rodadaRef = useRef(rodada);
+  rodadaRef.current = rodada;
   const cenarioRef = useRef(cenario);
   cenarioRef.current = cenario;
   const fichaRef = useRef(ficha);
@@ -263,9 +278,12 @@ export default function App() {
   minhaRef.current = minhaEntrada;
   const salvarTimer = useRef<number | null>(null);
   const animTimer = useRef<number | null>(null);
-  // JSON da última versão que ESTE cliente salvou — usado para ignorar o "eco"
-  // da própria gravação e só aplicar mudanças externas (ex.: o mestre deu Karma).
-  const ultimoSalvoRef = useRef<string>("");
+  // Gravação da ficha: `pendente` ainda não foi enviado, `emVoo` está sendo gravado.
+  // Ambos ficam por cima do que chega da sala, para nada se perder no cruzamento.
+  const carregadaRef = useRef(false);
+  const pendenteRef = useRef<Pendente>({ patch: {}, base: {} });
+  const emVooRef = useRef<Partial<Ficha>>({});
+  const gravacaoRef = useRef<Promise<void>>(Promise.resolve());
 
   const ehMestre = jogador.papel === "GM";
 
@@ -280,10 +298,12 @@ export default function App() {
       obterCombate().then(setEmCombate);
       obterCenario().then(setCenario);
       obterFicha().then((f) => {
+        carregadaRef.current = true;
         fichaRef.current = f;
-        ultimoSalvoRef.current = JSON.stringify(f);
         setFicha(f);
-      });
+      }).catch(mostrarErro);
+      obterRodada().then(setRodada);
+      setLog((atual) => (atual.length > 0 ? atual : lerHistorico()));
       obterVeiculos().then((l) => {
         veiculosRef.current = l;
         ultimoVeiculosRef.current = JSON.stringify(l);
@@ -293,6 +313,7 @@ export default function App() {
       cancelamentos.push(aoMudarAlvo(setAlvo));
       cancelamentos.push(aoMudarCombate(setEmCombate));
       cancelamentos.push(aoMudarCenario(setCenario));
+      cancelamentos.push(aoMudarRodada(setRodada));
       cancelamentos.push(
         aoMudarVeiculos((l) => {
           const j = JSON.stringify(l);
@@ -303,10 +324,10 @@ export default function App() {
         }),
       );
       cancelamentos.push(
-        aoMudarMinhaFicha((f) => {
-          const j = JSON.stringify(f);
-          if (j === ultimoSalvoRef.current) return; // eco da minha própria gravação
-          ultimoSalvoRef.current = j;
+        aoMudarMinhaFicha((daSala) => {
+          if (!carregadaRef.current) return;
+          const f = { ...daSala, ...emVooRef.current, ...pendenteRef.current.patch };
+          if (JSON.stringify(f) === JSON.stringify(fichaRef.current)) return; // eco
           fichaRef.current = f;
           setFicha(f);
         }),
@@ -314,17 +335,22 @@ export default function App() {
       cancelamentos.push(
         aoReceberRolagem((entry) => {
           setLog((atual) => {
-            const i = atual.findIndex((e) => e.id === entry.id);
-            if (i >= 0) {
-              const copia = atual.slice();
-              copia[i] = entry; // atualização (Karma / crítico)
-              return copia;
-            }
-            return [entry, ...atual].slice(0, 30);
+            const existe = atual.some((e) => e.id === entry.id);
+            const novo = existe
+              ? atual.map((e) => (e.id === entry.id ? entry : e)) // atualização (Karma / crítico)
+              : [entry, ...atual].slice(0, 30);
+            gravarHistorico(novo);
+            return novo;
           });
         }),
       );
     });
+    // Fechar o painel não pode perder a última edição.
+    const aoFechar = () => {
+      if (temPendencia()) salvarFichaAoFechar(fichaRef.current);
+    };
+    window.addEventListener("pagehide", aoFechar);
+    cancelamentos.push(() => window.removeEventListener("pagehide", aoFechar));
     return () => cancelamentos.forEach((c) => c());
   }, []);
 
@@ -367,20 +393,82 @@ export default function App() {
     enviarRolagem(entry);
   }
 
+  function mostrarErro(e: unknown) {
+    const detalhe = e instanceof Error ? e.message : "Verifique a conexão.";
+    setErro(`Não foi possível salvar na sala. ${detalhe}`);
+  }
+
+  function temPendencia(): boolean {
+    return Object.keys({ ...emVooRef.current, ...pendenteRef.current.patch }).length > 0;
+  }
+
   /** Atualiza a ficha (fonte da verdade das mecânicas) e persiste com debounce.
    *  Aceita um patch objeto ou uma função do estado atual (leitura síncrona via ref,
    *  evitando valores defasados em cliques rápidos). */
   function atualizarFicha(patch: Partial<Ficha> | ((f: Ficha) => Partial<Ficha>)) {
-    const base = fichaRef.current;
-    const p = typeof patch === "function" ? patch(base) : patch;
-    const nova = { ...base, ...p };
+    if (!carregadaRef.current) return; // ainda lendo da sala: não sobrescrever com o padrão
+    const antes = fichaRef.current;
+    const p = typeof patch === "function" ? patch(antes) : patch;
+    const nova = { ...antes, ...p };
+    const base = Object.fromEntries(Object.keys(p).map((k) => [k, antes[k as keyof Ficha]]));
+    pendenteRef.current = {
+      patch: { ...pendenteRef.current.patch, ...p },
+      base: { ...base, ...pendenteRef.current.base }, // mantém o valor mais antigo
+    };
     fichaRef.current = nova;
     setFicha(nova);
+    guardarPendente(nova, {
+      patch: { ...emVooRef.current, ...pendenteRef.current.patch },
+      base: pendenteRef.current.base,
+    });
     if (salvarTimer.current) clearTimeout(salvarTimer.current);
-    salvarTimer.current = window.setTimeout(() => {
-      ultimoSalvoRef.current = JSON.stringify(nova);
-      salvarFicha(nova);
-    }, 400);
+    salvarTimer.current = window.setTimeout(gravarPendente, 400);
+  }
+
+  /** Envia para a sala o que estiver pendente, uma gravação por vez. */
+  function gravarPendente(): Promise<void> {
+    if (salvarTimer.current) clearTimeout(salvarTimer.current);
+    gravacaoRef.current = gravacaoRef.current.then(async () => {
+      const { patch, base } = pendenteRef.current;
+      if (Object.keys(patch).length === 0) return;
+      emVooRef.current = patch;
+      pendenteRef.current = { patch: {}, base };
+      try {
+        await salvarFicha(patch, fichaRef.current);
+        emVooRef.current = {};
+        // O que foi editado nesse meio-tempo passa a ter como base o que acabou de ser salvo.
+        const resto = pendenteRef.current;
+        const baseResto = Object.fromEntries(
+          Object.keys(resto.patch).map((k) => [k, { ...resto.base, ...patch }[k as keyof Ficha]]),
+        );
+        pendenteRef.current = { patch: resto.patch, base: baseResto };
+        if (temPendencia()) guardarPendente(fichaRef.current, pendenteRef.current);
+        else limparPendente();
+        setErro(null);
+      } catch (e) {
+        emVooRef.current = {};
+        pendenteRef.current = {
+          patch: { ...patch, ...pendenteRef.current.patch },
+          base: pendenteRef.current.base,
+        };
+        mostrarErro(e);
+      }
+    });
+    return gravacaoRef.current;
+  }
+
+  /** Assume outra ficha da sala (ex.: troquei de aparelho) ou começa uma em branco. */
+  async function trocarFicha(chave: string | null) {
+    try {
+      await gravarPendente();
+      if (temPendencia()) return; // a atual não foi salva; o erro já está na tela
+      await assumirFicha(chave);
+      const f = await obterFicha();
+      fichaRef.current = f;
+      setFicha(f);
+    } catch (e) {
+      mostrarErro(e);
+    }
   }
 
   /** Atualiza a lista de veículos (estado imediato) e persiste com debounce (igual à ficha). */
@@ -390,15 +478,19 @@ export default function App() {
     if (salvarVeiculosTimer.current) clearTimeout(salvarVeiculosTimer.current);
     salvarVeiculosTimer.current = window.setTimeout(() => {
       ultimoVeiculosRef.current = JSON.stringify(lista);
-      salvarVeiculos(lista);
+      salvarVeiculos(lista).then(() => setErro(null), mostrarErro);
     }, 300);
   }
 
-  /** Reivindica +1 Karma pela falha. Só se ainda NÃO resgatou a jogada (Karma ou Dado Heroico). */
+  /** Reivindica +1 Karma pela falha: 1 por turno, e encerra a jogada (o ponto não vale nela). */
   function ganharKarmaFalha() {
     const e = minhaRef.current;
-    if (!e || e.karmaGanho || e.karma > 0 || e.heroicoUsado) return;
-    atualizarFicha({ karma: fichaRef.current.karma + 1 });
+    if (!e || e.karmaGanho || avaliar(e.rolagem, e.karma).desfecho !== "falha") return;
+    if (!livreNaRodada(fichaRef.current.karmaRodada, combateRef.current, rodadaRef.current)) return;
+    atualizarFicha((f) => ({
+      karma: f.karma + 1,
+      ...(combateRef.current ? { karmaRodada: rodadaRef.current.id } : {}),
+    }));
     aplicarMinha((x) => ({ ...x, karmaGanho: true }));
   }
 
@@ -467,7 +559,7 @@ export default function App() {
     });
   }
 
-  /** Dado Heroico no dado principal: consome um dado da ficha e re-rola o dado que vale.
+  /** Dado Heroico no dado principal: consome um dado da ficha e re-rola o menor dado.
    *  Não pode se já reivindicou o Karma da falha (ou-um-ou-outro). */
   function usarHeroicoPrincipal() {
     const e = minhaRef.current;
@@ -476,18 +568,13 @@ export default function App() {
     atualizarFicha({ dadosHeroicos: fichaRef.current.dadosHeroicos - 1 });
     setKarmaStage(0);
     setKarmaCritStage(0);
-    aplicarMinha((x) => {
-      const dados = x.rolagem.dados.slice();
-      const novo = rolarUmDado();
-      dados[x.rolagem.indiceEscolhido] = novo;
-      return {
-        ...x,
-        karma: 0,
-        criticos: [],
-        heroicoUsado: true,
-        rolagem: { ...x.rolagem, dados, natural: novo, umNatural: novo === 1 },
-      };
-    });
+    aplicarMinha((x) => ({
+      ...x,
+      karma: 0,
+      criticos: [],
+      heroicoUsado: true,
+      rolagem: rerolarHeroico(x.rolagem, rolarUmDado()),
+    }));
   }
 
   /** Dado Heroico no último dado de confirmação: consome um dado da ficha e re-rola. */
@@ -521,7 +608,7 @@ export default function App() {
   /** Dado de Poder: adiciona um dado à jogada atual (pega o maior) e debita o pool. */
   function usarDadoPoder() {
     const e = minhaRef.current;
-    if (!e || fichaRef.current.dadosPoder <= 0) return;
+    if (!e || e.karmaGanho || fichaRef.current.dadosPoder <= 0) return;
     animarRolagem();
     atualizarFicha({ dadosPoder: fichaRef.current.dadosPoder - 1 });
     setKarmaStage(0);
@@ -529,6 +616,13 @@ export default function App() {
     aplicarMinha((x) => ({ ...x, rolagem: adicionarDadoPoder(x.rolagem, rolarUmDado()) }));
   }
 
+  /** Liga/desliga o combate; ligar começa uma rodada 1 nova. */
+  function alternarCombate() {
+    if (!emCombate) definirRodada({ id: rodada.id + 1, numero: 1 });
+    definirCombate(!emCombate);
+  }
+
+  const karmaFalhaLivre = livreNaRodada(ficha.karmaRodada, emCombate, rodada);
   const saldo = trunfos - estorvos;
   const ultima = minhaEntrada; // o card de resultado mostra sempre a MINHA rolagem
   const av = ultima ? avaliar(ultima.rolagem, ultima.karma) : null;
@@ -570,10 +664,29 @@ export default function App() {
         )}
       </nav>
 
+      {erro && <div className="aviso-erro">⚠️ {erro}</div>}
+      {ficha.vidaAtual <= 0 && (
+        <div className="aviso-caido">
+          ☠️ Você sofreu seu último Golpe! Fale com o mestre.
+          {cenario && aba !== "ficha" && (
+            <button onClick={() => setAba("ficha")}>Rolar morte iminente na Ficha</button>
+          )}
+        </div>
+      )}
+
       {aba === "magia" && (
         <MagiaView ficha={ficha} atualizar={atualizarFicha} logar={registrarMagia} cenario={cenario} />
       )}
-      {aba === "ficha" && <FichaView ficha={ficha} atualizar={atualizarFicha} cenario={cenario} />}
+      {aba === "ficha" && (
+        <FichaView
+          ficha={ficha}
+          atualizar={atualizarFicha}
+          cenario={cenario}
+          emCombate={emCombate}
+          rodada={rodada}
+          trocarFicha={trocarFicha}
+        />
+      )}
       {aba === "veiculos" && cenario && (
         <VeiculoView veiculos={veiculos} setVeiculos={atualizarVeiculos} />
       )}
@@ -609,13 +722,22 @@ export default function App() {
         {ehMestre ? (
           <button
             className={`combate-toggle ${emCombate ? "ativo" : ""}`}
-            onClick={() => definirCombate(!emCombate)}
+            onClick={alternarCombate}
           >
             <span>⚔️ Modo combate</span>
             <span className="combate-estado">{emCombate ? "LIGADO" : "desligado"}</span>
           </button>
         ) : (
-          emCombate && <div className="combate-badge">⚔️ Em combate</div>
+          emCombate && <div className="combate-badge">⚔️ Em combate · Rodada {rodada.numero}</div>
+        )}
+        {ehMestre && emCombate && (
+          <button
+            className="nova-rodada"
+            onClick={() => definirRodada({ id: rodada.id + 1, numero: rodada.numero + 1 })}
+            title="Libera de novo o Karma por falha e o escudo de todos"
+          >
+            ⏭️ Rodada {rodada.numero} — iniciar a próxima
+          </button>
         )}
         {ehMestre && (
           <small className="combate-dica">
@@ -733,16 +855,17 @@ export default function App() {
           {souDono && ultima.rolagem.umNatural && (
             <div className="detalhe aviso-um">1 natural — falha. O Karma não ajuda aqui.</div>
           )}
-          {/* Ganhar Karma pela falha — só se ainda NÃO resgatou (Karma/Dado Heroico). Ou-um-ou-outro. */}
+          {/* Ganhar Karma pela falha: 1 por turno; aceitar encerra a jogada. */}
           {souDono &&
             av.desfecho === "falha" &&
             !ultima.karmaGanho &&
-            ultima.karma === 0 &&
-            !ultima.heroicoUsado && (
+            (karmaFalhaLivre ? (
               <button className="karma-ganho-btn" onClick={ganharKarmaFalha}>
-                💠 Ganhar 1 Karma pela falha
+                💠 Aceitar a falha e ganhar 1 Karma
               </button>
-            )}
+            ) : (
+              <div className="detalhe">Você já ganhou Karma por falha nesta rodada.</div>
+            ))}
           {/* Dado Heroico: bloqueado se já reivindicou o Karma da falha */}
           {souDono &&
             !ultima.karmaGanho &&
@@ -756,11 +879,11 @@ export default function App() {
                 ✨{" "}
                 {ultima.rolagem.umNatural
                   ? "Usar Dado Heroico (re-rolar o 1)"
-                  : "Dado Heroico (re-rolar)"}
+                  : "Dado Heroico (re-rolar o menor)"}
               </button>
             )}
           {/* Dado de Poder (Mundo Devastado): adiciona um dado à jogada, pega o maior */}
-          {souDono && cenario && ficha.dadosPoder > 0 && av.desfecho !== "critico" && (
+          {souDono && cenario && !ultima.karmaGanho && ficha.dadosPoder > 0 && av.desfecho !== "critico" && (
             <button className="heroico-btn poder-btn" onClick={usarDadoPoder}>
               🔋 Dado de Poder (+1 dado)
             </button>

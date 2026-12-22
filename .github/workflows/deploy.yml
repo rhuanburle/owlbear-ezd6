@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: npm run build
       - name: Deploy to Firebase Hosting
         run: npx firebase-tools@latest deploy --only hosting --project owlbear-ezd6 --non-interactive

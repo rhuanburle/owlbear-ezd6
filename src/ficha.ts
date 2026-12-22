@@ -51,6 +51,11 @@ export interface Ficha {
   suprimentos: number;
   /** Máximo de suprimentos que carrega (5 base, +5 mochila, +3 Acumulador). */
   suprimentosMax: number;
+
+  /** Id da rodada de combate em que já ganhou Karma por falha (1 por turno, pág. 8). */
+  karmaRodada: number;
+  /** Id da rodada de combate em que já usou o escudo (1 por rodada, MD pág. 7). */
+  escudoRodada: number;
 }
 
 export const PADROES_VIDA = ["Miserável", "Pobre", "Estável", "Rico", "Nobre", "Realeza"];
@@ -84,12 +89,46 @@ export const FICHA_PADRAO: Ficha = {
   atordoado: false,
   suprimentos: 5,
   suprimentosMax: 5,
+  karmaRodada: -1,
+  escudoRodada: -1,
 };
 
 /** Garante que um objeto vindo do storage tenha todos os campos (retrocompat). */
 export function normalizarFicha(bruto: unknown): Ficha {
   if (!bruto || typeof bruto !== "object") return { ...FICHA_PADRAO };
   return { ...FICHA_PADRAO, ...(bruto as Partial<Ficha>) };
+}
+
+/**
+ * Só os campos diferentes do padrão. A sala do Owlbear tem menos de 16 kB no
+ * total, então não gastamos espaço com o que `normalizarFicha` repõe sozinha.
+ */
+export function compactarFicha(f: Ficha): Partial<Ficha> {
+  return Object.fromEntries(
+    Object.entries(f).filter(([k, v]) => v !== FICHA_PADRAO[k as keyof Ficha]),
+  ) as Partial<Ficha>;
+}
+
+/** Edição ainda não confirmada na sala: valores novos e os que havia antes. */
+export interface Pendente {
+  patch: Partial<Ficha>;
+  base: Partial<Ficha>;
+}
+
+/**
+ * Recupera uma edição que não chegou à sala (painel fechado no meio). Só vale
+ * para campos que continuam como estavam: se mudaram, ou a gravação chegou ou o
+ * mestre mexeu depois, e o valor da sala prevalece.
+ */
+export function recuperarPendente(naSala: Ficha, p: Pendente): Partial<Ficha> {
+  return Object.fromEntries(
+    Object.entries(p.patch).filter(([k]) => naSala[k as keyof Ficha] === p.base[k as keyof Ficha]),
+  ) as Partial<Ficha>;
+}
+
+/** Descanso (pág. 12): refeição e uma noite de sono recuperam 1 Golpe. */
+export function descansar(f: Ficha): Partial<Ficha> {
+  return { vidaAtual: Math.min(f.vidaMax, f.vidaAtual + 1) };
 }
 
 /** Texto do limiar de armadura: 5 => "5-6", 6 => "6", 0 => "—". */

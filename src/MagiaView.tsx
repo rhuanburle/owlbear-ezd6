@@ -21,7 +21,7 @@ interface Props {
     dados: number[];
     oposicao: number[];
     texto: string;
-    desfecho: "sucesso" | "falha" | "critico";
+    desfecho: "sucesso" | "falha" | "critico" | "pendente";
   }) => void;
   /** Cenário "Mundo Devastado" ligado: re-tematiza a magia como Poderes Psíquicos (mesma mecânica). */
   cenario?: boolean;
@@ -29,7 +29,7 @@ interface Props {
 
 type Modo = "feitico" | "pergaminho" | "milagre";
 interface Resultado {
-  dados: number[]; // dados do conjurador/devoto
+  dados: number[]; // dados do conjurador/devoto (vazio: só a oposição foi revelada)
   oposicao: number[]; // resistência (feitiço/pergaminho) ou indiferença (milagre)
   refluxo: boolean;
 }
@@ -48,10 +48,17 @@ const MODOS_MD: { id: Modo; nome: string }[] = [
   { id: "milagre", nome: "🙏 Surto Psíquico" },
 ];
 
+/**
+ * A oposição é revelada ANTES de escolher quantos dados rolar (pág. 14). Falta
+ * rolar, exceto se a resistência for 1: aí o feitiço é instantâneo.
+ */
+function aguardandoNp(r: Resultado, modo: Modo): boolean {
+  return r.dados.length === 0 && (modo === "milagre" || Math.max(...r.oposicao) > 1);
+}
+
 export default function MagiaView({ ficha, atualizar, logar, cenario = false }: Props) {
   const MODOS = cenario ? MODOS_MD : MODOS_BASE;
   const [modo, setModo] = useState<Modo>("feitico");
-  const [np, setNp] = useState<NivelPoder>(1);
   const [oposicaoDados, setOposicaoDados] = useState(1); // resistência ou indiferença
   const [alvos, setAlvos] = useState(1);
   const [resultado, setResultado] = useState<Resultado | null>(null);
@@ -68,8 +75,11 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
   useEffect(() => {
     if (!resultado) return;
     let texto = "";
-    let desfecho: "sucesso" | "falha" | "critico";
-    if (modo === "milagre") {
+    let desfecho: "sucesso" | "falha" | "critico" | "pendente";
+    if (aguardandoNp(resultado, modo)) {
+      texto = "Escolhendo quantos dados rolar…";
+      desfecho = "pendente";
+    } else if (modo === "milagre") {
       const a = avaliarMilagre(resultado.dados, resultado.oposicao);
       texto = textoMilagre(a);
       desfecho = a.desfecho === "falha" ? "falha" : a.desfecho === "dissipado" ? "critico" : "sucesso";
@@ -87,10 +97,18 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
   const usaAlvos = !ehMilagre;
   const oposicaoTotal = oposicaoDados + (usaAlvos ? alvos - 1 : 0);
 
-  function lancar() {
+  /** Passo 1: revela a oposição (o pergaminho tem NP fixo, então já rola tudo). */
+  function revelar() {
     idRef.current = crypto.randomUUID();
-    const dados = ehPergaminho ? rolarPergaminho() : rolarDadosMagia(np);
+    const dados = ehPergaminho ? rolarPergaminho() : [];
     definirResultado({ dados, oposicao: rolarDadosMagia(oposicaoTotal), refluxo: false });
+  }
+
+  /** Passo 2: escolhe 1, 2 ou 3 dados sabendo o que precisa superar. */
+  function lancar(np: NivelPoder) {
+    const r = resultadoRef.current;
+    if (!r || !aguardandoNp(r, modo)) return;
+    definirResultado({ ...r, dados: rolarDadosMagia(np) });
   }
 
   function aceitarRefluxo() {
@@ -118,12 +136,13 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
     definirResultado({ ...r, dados, refluxo: false });
   }
 
-  const av = resultado && !ehMilagre ? avaliarConjuracao(resultado.dados, resultado.oposicao, resultado.refluxo) : null;
-  const avM = resultado && ehMilagre ? avaliarMilagre(resultado.dados, resultado.oposicao) : null;
-  const maiorOposicao = av?.maiorResistencia ?? avM?.maiorIndiferenca ?? 0;
+  const escolhendo = !!resultado && aguardandoNp(resultado, modo);
+  const av = resultado && !escolhendo && !ehMilagre ? avaliarConjuracao(resultado.dados, resultado.oposicao, resultado.refluxo) : null;
+  const avM = resultado && !escolhendo && ehMilagre ? avaliarMilagre(resultado.dados, resultado.oposicao) : null;
+  const maiorOposicao = resultado ? Math.max(...resultado.oposicao) : 0;
   const maiorMeu = av?.maiorNp ?? avM?.maiorDado ?? 0;
   const desfecho = av?.desfecho ?? avM?.desfecho ?? "";
-  const classe = desfecho === "falha" ? "mag-falha" : desfecho.startsWith("falha") || desfecho === "dissipado" ? "mag-aviso" : "mag-sucesso";
+  const classe = escolhendo ? "" : desfecho === "falha" ? "mag-falha" : desfecho.startsWith("falha") || desfecho === "dissipado" ? "mag-aviso" : "mag-sucesso";
   const texto = av ? textoConjuracao(av) : avM ? textoMilagre(avM) : "";
   const tapavel = ficha.dadosHeroicos > 0 && !ehPergaminho;
 
@@ -159,19 +178,6 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
       </p>
 
       <div className="magia-controles">
-        {!ehPergaminho && (
-          <div className="magia-campo">
-            <span>{ehMilagre ? (cenario ? "Intensidade do surto" : "Urgência da prece") : "Nível de Poder"}</span>
-            <div className="np-botoes">
-              {([1, 2, 3] as NivelPoder[]).map((n) => (
-                <button key={n} className={np === n ? "ativo" : ""} onClick={() => setNp(n)}>
-                  {n}D6
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <div className="magia-steppers">
           <div className="magia-campo">
             <span>{rotuloOposicao} (dados)</span>
@@ -199,7 +205,7 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
         )}
       </div>
 
-      <button className={`conjurar ${ehMilagre ? "milagre" : ""}`} onClick={lancar}>
+      <button className={`conjurar ${ehMilagre ? "milagre" : ""}`} disabled={escolhendo} onClick={revelar}>
         {ehMilagre
           ? cenario
             ? "🙏 FORÇAR SURTO"
@@ -226,7 +232,23 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
             </div>
           </div>
 
-          <div className="mag-linha">
+          {escolhendo && (
+            <div className="magia-campo">
+              <span>
+                Você precisa de {maiorOposicao}+. {ehMilagre ? "Urgência" : "Nível de Poder"}: quantos dados?
+              </span>
+              <div className="np-botoes">
+                {([1, 2, 3] as NivelPoder[]).map((n) => (
+                  <button key={n} onClick={() => lancar(n)}>
+                    {n}D6
+                  </button>
+                ))}
+              </div>
+              <small className="magia-nota">Mais dados: mais chance de superar, mas também de sair 1.</small>
+            </div>
+          )}
+
+          {resultado.dados.length > 0 && <div className="mag-linha">
             <span className="mag-rot">{ehMilagre ? (cenario ? "Seu surto" : "Sua prece") : "Seu NP"}</span>
             <div className="mag-dados">
               {resultado.dados.map((d, i) => (
@@ -241,9 +263,9 @@ export default function MagiaView({ ficha, atualizar, logar, cenario = false }: 
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
-          {tapavel && (
+          {tapavel && resultado.dados.length > 0 && (
             <div className="mag-hint">✨ Toque um dado seu para re-rolar (Dado Heroico: {ficha.dadosHeroicos})</div>
           )}
 
