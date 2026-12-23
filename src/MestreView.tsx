@@ -183,7 +183,7 @@ export default function MestreView({ jogador, emCombate, rodada, cenario, pedido
     obterTodasFichas().then(setFichas);
     return aoMudarFichas(setFichas);
   }, []);
-  const jogadores = fichas.filter((f) => f.ficha.nome.trim());
+  const jogadores = fichas.filter((f) => f.ficha.nome.trim() && !f.ficha.pronta);
 
   function tempo(nome: string, mudar: (f: Ficha) => Partial<Ficha>) {
     aplicarATodos(mudar).then(() => setFeito(`${nome}: aplicado a todas as fichas ✓`), mostrarErro);

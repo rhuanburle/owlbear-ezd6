@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Difficulty, Rodada } from "./ezd6";
 import {
   alterarTodasFichas, aoMudarAlvo, aoMudarCenario, aoMudarCombate, aoMudarJogador, aoMudarMinhaFicha,
-  aoMudarFichas, aoMudarPedido, aoMudarRodada, criarFichaPronta, meuId, salvarFichaDe, obterTodasFichas, aoMudarVeiculos, aoReceberRolagem, assumirFicha, dentroDoOwlbear, enviarRolagem,
+  aoMudarFichas, aoMudarPedido, aoMudarRodada, criarFichaPronta, meuId, salvarFichaDe, obterTodasFichas, chaveFicha, soltarFicha, aoMudarVeiculos, aoReceberRolagem, assumirFicha, dentroDoOwlbear, enviarRolagem,
   guardarPendente, lerHistorico, lerPendente, limparPendente, obterAlvo, obterCenario, obterCombate, obterFicha, obterJogador,
   obterPedido, obterRodada, obterVeiculos, quandoPronto, registrarNoHistorico, salvarFicha, salvarFichaAoFechar,
   salvarVeiculos,
@@ -74,6 +74,7 @@ export default function App() {
           pendenteRef.current = p;
           void gravarPendente(); // tenta de novo e, se não der, mostra o motivo
         }
+        marcarComoMinha();
       }).catch(mostrarErro);
       obterRodada().then(setRodada);
       obterPedido().then(setPedido);
@@ -231,6 +232,7 @@ export default function App() {
       const f = await obterFicha();
       fichaRef.current = f;
       setFicha(f);
+      marcarComoMinha();
       return true;
     } catch (e) {
       mostrarErro(e);
@@ -238,28 +240,41 @@ export default function App() {
     }
   }
 
-  // Ficha que o mestre me entregou: passo a usá-la.
-  const recebendoRef = useRef(false);
+  /** Registra na sala que sou eu quem está usando a ficha aberta. */
+  function marcarComoMinha() {
+    const f = fichaRef.current;
+    if (!dentroDoOwlbear || !f.nome.trim() || f.tirarDe === meuId()) return;
+    if (f.jogadorId !== meuId() || f.pronta) atualizarFicha({ jogadorId: meuId(), pronta: false });
+  }
+
+  // O que o mestre faz com as fichas: me oferecer uma ou tirar a minha.
+  const [oferta, setOferta] = useState<FichaSalva | null>(null);
   useEffect(() => {
-    // Com a criação aberta, concluir gravaria por cima da ficha recebida: espera fechar.
-    if (!carregada || criando || !dentroDoOwlbear) return;
-    async function receber(fichas: FichaSalva[]) {
-      const minha = fichas.find((f) => f.ficha.entregueA === meuId());
-      if (!minha || recebendoRef.current) return;
-      recebendoRef.current = true;
-      try {
-        if (await trocarFicha(minha.chave)) {
-          await salvarFichaDe(minha.chave, { entregueA: "" });
-        }
-      } catch (e) {
-        mostrarErro(e);
-      } finally {
-        recebendoRef.current = false;
+    if (!carregada || !dentroDoOwlbear) return;
+    function olhar(fichas: FichaSalva[]) {
+      setOferta(fichas.find((f) => f.ficha.entregueA === meuId()) ?? null);
+      if (fichas.find((f) => f.chave === chaveFicha())?.ficha.tirarDe === meuId()) {
+        if (salvarTimer.current) clearTimeout(salvarTimer.current);
+        pendenteRef.current = { patch: {}, base: {} };
+        limparPendente();
+        soltarFicha();
+        fichaRef.current = FICHA_PADRAO;
+        setFicha(FICHA_PADRAO);
       }
     }
-    obterTodasFichas().then(receber);
-    return aoMudarFichas(receber);
-  }, [carregada, criando]);
+    obterTodasFichas().then(olhar);
+    return aoMudarFichas(olhar);
+  }, [carregada]);
+
+  async function aceitarOferta(chave: string) {
+    setOferta(null);
+    if (!(await trocarFicha(chave))) return;
+    // Aceitar vale mesmo para uma ficha que já tinha sido tirada de mim.
+    atualizarFicha((f) => ({
+      entregueA: "", jogadorId: meuId(), pronta: false, tirarDe: f.tirarDe === meuId() ? "" : f.tirarDe,
+    }));
+    await gravarPendente();
+  }
 
   /** Atualiza a lista de veículos (estado imediato) e persiste com debounce (igual à ficha). */
   function atualizarVeiculos(lista: Veiculo[]) {
@@ -297,6 +312,7 @@ export default function App() {
             if (criando === "pronta") criarFichaPronta(f).catch(mostrarErro);
             else {
               atualizarFicha(f);
+              marcarComoMinha();
               setAba("jogar");
             }
             setCriando(false);
@@ -327,6 +343,16 @@ export default function App() {
       </nav>
 
       {erro && <div className="aviso-erro">⚠️ {erro}</div>}
+      {oferta && (
+        <section className="convite">
+          <p>🎁 O mestre quer te passar <b>{oferta.ficha.nome}</b>.</p>
+          <button className="rolar" onClick={() => aceitarOferta(oferta.chave)}>Usar agora</button>
+          <button onClick={() => {
+            setOferta(null);
+            salvarFichaDe(oferta.chave, { entregueA: "" }).catch(mostrarErro);
+          }}>Recusar</button>
+        </section>
+      )}
       {!semPersonagem && ficha.vidaAtual <= 0 && (
         <div className="aviso-caido">☠️ Você sofreu seu último Golpe! Fale com o mestre.</div>
       )}
@@ -344,6 +370,7 @@ export default function App() {
       {/* Fica montada ao trocar de aba, para não perder a rolagem ou a defesa em andamento. */}
       <div hidden={aba !== "jogar"}>
         <JogarView
+          key={dentroDoOwlbear && carregada ? chaveFicha() : "local"}
           ficha={ficha}
           atualizar={atualizarFicha}
           jogador={jogador}

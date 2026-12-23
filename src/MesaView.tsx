@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { aoMudarFichas, aoMudarOutrosJogadores, criarFichaPronta, dentroDoOwlbear, obterOutrosJogadores, obterTodasFichas, quandoPronto, removerFicha, salvarFichaDe } from "./obr";
+import { aoMudarFichas, aoMudarOutrosJogadores, criarFichaPronta, dentroDoOwlbear, meuId, obterOutrosJogadores, obterTodasFichas, quandoPronto, removerFicha, salvarFichaDe } from "./obr";
 import type { FichaSalva } from "./obr";
 import { FICHAS_PRONTAS } from "./prontas";
 import { descansar, textoArmadura } from "./ficha";
@@ -53,20 +53,31 @@ export default function MesaView({ prontas }: { prontas: boolean }) {
     );
   }
 
-  /** Só uma ficha espera por jogador: a última entrega vale. */
-  function entregar(chave: string, id: string) {
-    if (id) fichasRef.current.filter((f) => f.chave !== chave && f.ficha.entregueA === id)
+  /** Só uma ficha é oferecida por jogador: a última vale. */
+  function retirarOfertas(id: string, menos?: string) {
+    if (id) fichasRef.current.filter((f) => f.chave !== menos && f.ficha.entregueA === id)
       .forEach((f) => ajustar(f.chave, () => ({ entregueA: "" })));
-    ajustar(chave, () => ({ entregueA: id }));
   }
+  function entregar(chave: string, id: string) {
+    retirarOfertas(id, chave);
+    // Se já tirei esta ficha desse jogador, a retirada deixa de valer.
+    ajustar(chave, (f) => ({ entregueA: id, ...(f.tirarDe === id ? { tirarDe: "" } : {}) }));
+  }
+  const nomeDe = (id: string) =>
+    id === meuId() ? "você" : jogadores.find((j) => j.id === id)?.nome ?? "jogador desconectado";
 
-  /** Cria na sala uma cópia da ficha pronta, já entregue se escolhi um jogador. */
-  function usarPronta(ficha: Partial<Ficha>, destino: string) {
+  /** Passa a ficha pronta a um jogador, reaproveitando a cópia que ainda não tem dono. */
+  function usarPronta(nome: string, ficha: Partial<Ficha>, destino: string) {
     const id = destino === "sala" ? "" : destino;
-    if (id) fichasRef.current.filter((f) => f.ficha.entregueA === id)
-      .forEach((f) => ajustar(f.chave, () => ({ entregueA: "" })));
+    const copia = fichasRef.current.find((f) => f.ficha.pronta && f.ficha.nome === nome);
+    if (copia) return entregar(copia.chave, id);
     criarFichaPronta({ ...ficha, entregueA: id }).then(
-      () => setErro(null),
+      () => {
+        setErro(null);
+        // A recém-criada também está oferecida a ele: só as outras saem.
+        fichasRef.current.filter((f) => id && f.ficha.entregueA === id && f.ficha.nome !== nome)
+          .forEach((f) => ajustar(f.chave, () => ({ entregueA: "" })));
+      },
       (e: unknown) => setErro(e instanceof Error ? e.message : "Não foi possível salvar na sala."),
     );
   }
@@ -80,9 +91,9 @@ export default function MesaView({ prontas }: { prontas: boolean }) {
           <p className="mesa-dica">Fichas prontas</p>
           {FICHAS_PRONTAS.map((pronta) => (
             <select key={pronta.nome} value="" aria-label={`Ficha pronta ${pronta.nome}`}
-              onChange={(e) => usarPronta(pronta.ficha, e.target.value)}>
+              onChange={(e) => usarPronta(pronta.nome, pronta.ficha, e.target.value)}>
               <option value="">{pronta.nome}: passar para…</option>
-              <option value="sala">Só deixar na sala</option>
+              <option value="sala">Só guardar na sala</option>
               {jogadores.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
             </select>
           ))}
@@ -188,13 +199,23 @@ export default function MesaView({ prontas }: { prontas: boolean }) {
               </div>
             )}
 
-            {jogadores.length > 0 && (
+            {p.jogadorId ? (
+              <div className="jogador-notas">
+                🎮 Com {nomeDe(p.jogadorId)}{" "}
+                <button onClick={() => ajustar(c, (f) => ({ tirarDe: f.jogadorId, jogadorId: "", pronta: true }))}>
+                  Tirar a ficha
+                </button>
+              </div>
+            ) : (jogadores.length > 0 || p.entregueA) && (
               <select
                 aria-label={`Entregar ${p.nome} a um jogador`}
                 value={p.entregueA}
                 onChange={(e) => entregar(c, e.target.value)}
               >
-                <option value="">🎁 Entregar a um jogador…</option>
+                <option value="">{p.entregueA ? "Cancelar entrega" : "🎁 Entregar a um jogador…"}</option>
+                {p.entregueA && !jogadores.some((j) => j.id === p.entregueA) && (
+                  <option value={p.entregueA}>⏳ aguardando jogador desconectado</option>
+                )}
                 {jogadores.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
               </select>
             )}

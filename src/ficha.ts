@@ -88,8 +88,14 @@ export interface Ficha {
 
   /** Golpes que o mestre mandou e ainda não foram resolvidos. */
   golpesRecebidos: number;
-  /** Jogador a quem o mestre entregou esta ficha; volta a vazio quando ele a assume. */
+  /** Jogador a quem o mestre ofereceu esta ficha; volta a vazio quando ele aceita ou recusa. */
   entregueA: string;
+  /** Jogador que está usando a ficha. */
+  jogadorId: string;
+  /** Jogador de quem o mestre tirou a ficha; o painel dele a solta. */
+  tirarDe: string;
+  /** Ficha criada pelo mestre e ainda sem dono: fica fora das listas e da passagem de tempo. */
+  pronta: boolean;
   /** Id do último pedido de teste do mestre que já respondeu. */
   pedidoFeito: string;
   /** Experiência disponível e dias sem comer (Mundo Devastado). */
@@ -146,6 +152,9 @@ export const FICHA_PADRAO: Ficha = {
   ancorado: false,
   golpesRecebidos: 0,
   entregueA: "",
+  jogadorId: "",
+  tirarDe: "",
+  pronta: false,
   pedidoFeito: "",
   xp: 0,
   diasSemComida: 0,

@@ -53,7 +53,7 @@ function DarKarma({ ficha, atualizar, logar, mostrarErro }: Pick<Props, "ficha" 
       <button
         className="ficha-btn"
         disabled={ficha.karma <= 0}
-        onClick={() => obterTodasFichas().then((l) => setAliados(l.filter((x) => x.chave !== chaveFicha() && x.ficha.nome)))}
+        onClick={() => obterTodasFichas().then((l) => setAliados(l.filter((x) => x.chave !== chaveFicha() && x.ficha.nome && !x.ficha.pronta)))}
       >
         🤝 Dar 1 Karma a um aliado
       </button>

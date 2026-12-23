@@ -125,3 +125,14 @@ it("o mestre cria fichas prontas sem mexer na própria, e elas cabem na sala", a
   expect(await obr.obterFicha()).toMatchObject({ nome: "Escaldo", entregueA: "" });
   expect(JSON.stringify(sala.md).length).toBeLessThan(8000);
 });
+
+it("ficha sem dono fica fora da passagem de tempo, e tirar a ficha deixa o jogador sem personagem", async () => {
+  await obr.salvarFicha({ nome: "Eve", karma: 0 }, { ...FICHA_PADRAO, nome: "Eve", karma: 0 });
+  await obr.criarFichaPronta({ nome: "Necro", karma: 1 });
+  await obr.alterarTodasFichas(() => ({ karma: 3 }));
+  const fichas = await obr.obterTodasFichas();
+  expect(fichas.map((f) => [f.ficha.nome, f.ficha.karma])).toEqual([["Eve", 3], ["Necro", 1]]);
+
+  obr.soltarFicha();
+  expect((await obr.obterFicha()).nome).toBe("");
+});

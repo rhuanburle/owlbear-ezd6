@@ -672,7 +672,7 @@ export async function assumirFicha(chave: string | null): Promise<void> {
 
 /** O mestre deixa uma ficha pronta na sala, sem mexer na própria. */
 export async function criarFichaPronta(patch: Partial<Ficha>): Promise<void> {
-  if (dentroDoOwlbear) await gravarNaSala({ [CHAVE_FICHA_PREFIXO + novoId()]: compactarFicha({ ...FICHA_PADRAO, ...patch }) });
+  if (dentroDoOwlbear) await gravarNaSala({ [CHAVE_FICHA_PREFIXO + novoId()]: compactarFicha({ ...FICHA_PADRAO, ...patch, pronta: true }) });
 }
 
 export const meuId = (): string => (dentroDoOwlbear ? OBR.player.id : "");
@@ -686,6 +686,12 @@ export async function obterOutrosJogadores(): Promise<{ id: string; nome: string
 export function aoMudarOutrosJogadores(cb: (l: { id: string; nome: string }[]) => void): () => void {
   if (!dentroDoOwlbear) return () => {};
   return OBR.party.onChange((l) => cb(l.map((p) => ({ id: p.id, nome: p.name }))));
+}
+
+/** O mestre tirou a minha ficha: este navegador volta a ficar sem personagem. */
+export function soltarFicha(): void {
+  localStorage.setItem(`${LOCAL_OWNER}:${salaId()}`, novoId());
+  localStorage.removeItem(LOCAL_FICHA);
 }
 
 export interface FichaSalva {
@@ -733,7 +739,7 @@ export async function alterarTodasFichas(mudar: (f: Ficha) => Partial<Ficha>): P
   if (!dentroDoOwlbear) return;
   await enfileirar(async () => {
     const md = await lerSala();
-    const partes = fichasDeMetadata(md).map(({ chave, ficha }) => {
+    const partes = fichasDeMetadata(md).filter((f) => !f.ficha.pronta).map(({ chave, ficha }) => {
       const patch = Object.entries(mudar(ficha)).filter(([k, v]) => v !== ficha[k as keyof Ficha]);
       return mudancas(chave, Object.fromEntries(patch), md[chave]);
     });

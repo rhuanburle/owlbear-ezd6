@@ -69,7 +69,7 @@ function TrocarFicha({ semNome, trocar }: { semNome: boolean; trocar: Props["tro
     obterTodasFichas().then(setFichas);
     return aoMudarFichas(setFichas);
   }, []);
-  const outras = fichas.filter((f) => f.chave !== chaveFicha() && f.ficha.nome.trim());
+  const outras = fichas.filter((f) => f.chave !== chaveFicha() && f.ficha.nome.trim() && !f.ficha.pronta);
   if (semNome && outras.length === 0) return null;
   return (
     <details className="trocar-ficha">
